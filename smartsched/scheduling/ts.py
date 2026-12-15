@@ -12,12 +12,13 @@ from ..results import HistoryPoint, SolveResult
 from .base import BaseScheduler
 from .encoding import (
     Encoding,
+    FastEvaluator,
     best_dispatch_encoding,
     decode,
     dispatch_encoding,
     flatten_operations,
 )
-from .moves import change_machine, swap_positions
+from .moves import change_machine, critical_neighbors, swap_positions
 
 
 @dataclass(frozen=True)
@@ -56,14 +57,16 @@ class TabuSearchScheduler(BaseScheduler):
         started = time.perf_counter()
         initial_rule = str(parameters.get("initial_rule", "BEST")).upper()
         max_pair_swaps = int(parameters.get("max_pair_swaps", 1000))
-        max_iterations = int(parameters.get("iterations", 300))
+        max_iterations = int(parameters.get("iterations", 1000))
         tenure = int(parameters.get("tenure", 7))
+        use_critical_path = bool(parameters.get("use_critical_path", True))
         if max_iterations < 1:
             raise ValueError("iterations 必须为正整数。")
         if tenure < 1:
             raise ValueError("tenure 必须为正整数。")
         if max_pair_swaps < 1:
             raise ValueError("max_pair_swaps 必须为正整数。")
+        evaluator = FastEvaluator(instance)
         initial_encoding = parameters.get("initial_encoding")
         if isinstance(initial_encoding, Encoding):
             current = initial_encoding
@@ -76,11 +79,7 @@ class TabuSearchScheduler(BaseScheduler):
         def evaluate(encoding: Encoding) -> float:
             cached = cache.get(encoding)
             if cached is None:
-                cached = float(
-                    compute_metrics(instance, decode(instance, encoding)).objective_value(
-                        objective
-                    )
-                )
+                cached = evaluator.evaluate_objective(encoding, objective)
                 cache[encoding] = cached
             return cached
 
@@ -98,57 +97,90 @@ class TabuSearchScheduler(BaseScheduler):
             )
         ]
         iterations_done = 0
+        stagnant = 0
+        operations = flatten_operations(instance)
 
         for iteration in range(1, max_iterations + 1):
             if time.perf_counter() - started >= time_limit:
                 break
             candidates: list[_Candidate] = []
-            pairs = [
-                (left, right)
-                for left in range(len(current.os))
-                for right in range(left + 1, len(current.os))
-                if current.os[left] != current.os[right]
-            ]
-            if len(pairs) > max_pair_swaps:
-                step = len(pairs) / max_pair_swaps
-                pairs = [pairs[int(index * step)] for index in range(max_pair_swaps)]
-            for left, right in pairs:
-                if time.perf_counter() - started >= time_limit:
-                    break
-                left_label = current.os[left]
-                right_label = current.os[right]
-                neighbor = swap_positions(current, left, right)
-                value = evaluate(neighbor)
-                key = ("swap", min(left_label, right_label), max(left_label, right_label))
-                candidates.append(
-                    _Candidate(
-                        encoding=neighbor,
-                        value=value,
-                        tabu_key=key,
-                        reverse_key=key,
-                        description=f"swap positions {left}/{right}",
-                    )
-                )
-            for operation_index, operation in enumerate(flatten_operations(instance)):
-                if len(operation.eligible_machines) <= 1:
-                    continue
-                current_machine = current.machines[operation_index]
-                for machine_id in operation.eligible_machines:
-                    if machine_id == current_machine:
-                        continue
-                    neighbor = change_machine(current, operation_index, machine_id)
+            if use_critical_path:
+                for neighbor, key, rev_key, desc in critical_neighbors(
+                    evaluator,
+                    current,
+                    objective,
+                    max_moves=min(max_pair_swaps, 160),
+                ):
+                    if time.perf_counter() - started >= time_limit:
+                        break
                     value = evaluate(neighbor)
                     candidates.append(
                         _Candidate(
                             encoding=neighbor,
                             value=value,
-                            tabu_key=("machine", operation.id, machine_id),
-                            reverse_key=("machine", operation.id, current_machine),
-                            description=f"{operation.id}: {current_machine}->{machine_id}",
+                            tabu_key=key,
+                            reverse_key=rev_key,
+                            description=desc,
                         )
                     )
-                if time.perf_counter() - started >= time_limit:
-                    break
+
+            # Fallback / diversification when critical neighborhood is empty or stagnant
+            if not candidates or (stagnant > 0 and stagnant % 20 == 0):
+                seen_enc = {c.encoding for c in candidates}
+                pairs = [
+                    (left, right)
+                    for left in range(len(current.os))
+                    for right in range(left + 1, len(current.os))
+                    if current.os[left] != current.os[right]
+                ]
+                cap = min(max_pair_swaps, 200 if use_critical_path else max_pair_swaps)
+                if len(pairs) > cap:
+                    step = len(pairs) / cap
+                    pairs = [pairs[int(index * step)] for index in range(cap)]
+                for left, right in pairs:
+                    if time.perf_counter() - started >= time_limit:
+                        break
+                    neighbor = swap_positions(current, left, right)
+                    if neighbor in seen_enc:
+                        continue
+                    seen_enc.add(neighbor)
+                    value = evaluate(neighbor)
+                    left_label = current.os[left]
+                    right_label = current.os[right]
+                    key = ("swap", min(left_label, right_label), max(left_label, right_label))
+                    candidates.append(
+                        _Candidate(
+                            encoding=neighbor,
+                            value=value,
+                            tabu_key=key,
+                            reverse_key=key,
+                            description=f"swap positions {left}/{right}",
+                        )
+                    )
+                for operation_index, operation in enumerate(operations):
+                    if len(operation.eligible_machines) <= 1:
+                        continue
+                    current_machine = current.machines[operation_index]
+                    for machine_id in operation.eligible_machines:
+                        if machine_id == current_machine:
+                            continue
+                        neighbor = change_machine(current, operation_index, machine_id)
+                        if neighbor in seen_enc:
+                            continue
+                        seen_enc.add(neighbor)
+                        value = evaluate(neighbor)
+                        candidates.append(
+                            _Candidate(
+                                encoding=neighbor,
+                                value=value,
+                                tabu_key=("machine", operation.id, machine_id),
+                                reverse_key=("machine", operation.id, current_machine),
+                                description=f"{operation.id}: {current_machine}->{machine_id}",
+                            )
+                        )
+                    if time.perf_counter() - started >= time_limit:
+                        break
+
             if not candidates:
                 break
 
@@ -174,6 +206,9 @@ class TabuSearchScheduler(BaseScheduler):
             if current_value < best_value:
                 best = current
                 best_value = current_value
+                stagnant = 0
+            else:
+                stagnant += 1
             if (
                 current_value <= best_value
                 and history[-1].best_value != best_value
@@ -226,7 +261,11 @@ class TabuSearchScheduler(BaseScheduler):
             solver_metadata={
                 "optimality_proven": False,
                 "evaluations": len(cache),
-                "neighbourhood": "pair swaps (capped) + machine reassignment",
+                "neighbourhood": (
+                    "N5/N6 critical-block + FJSP machine reassignment"
+                    if use_critical_path
+                    else "pair swaps (capped) + machine reassignment"
+                ),
                 "seed_used": False,
                 "note": "启发式算法；可行解不代表最优。",
             },

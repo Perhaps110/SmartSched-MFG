@@ -13,9 +13,11 @@ from ..models import Constraint, Instance, Objective
 from .encoding import (
     DISPATCH_RULES,
     Encoding,
+    FastEvaluator,
     decode,
     dispatch_encoding,
     random_encoding,
+    smart_random_encoding,
 )
 from .ga import job_based_crossover, mutate
 
@@ -173,25 +175,21 @@ class NSGA2Scheduler:
             raise ValueError("当前 NSGA-II 实现支持恰好两个目标。")
         if objective_tuple[0] == objective_tuple[1]:
             raise ValueError("多目标优化需要两个不同的目标。")
-        population_size = int(parameters.get("population_size", 40))
-        generations = int(parameters.get("generations", 80))
+        population_size = int(parameters.get("population_size", 50))
+        generations = int(parameters.get("generations", 150))
         if population_size < 2:
             raise ValueError("population_size 至少为 2。")
         rng = random.Random(seed if seed is not None else 0)
         started = time.perf_counter()
-        cache: dict[Encoding, tuple[tuple[float, ...], Any, Metrics]] = {}
+        evaluator = FastEvaluator(instance)
+        cache: dict[Encoding, tuple[float, ...]] = {}
 
         def evaluate(encoding: Encoding) -> tuple[float, ...]:
             cached = cache.get(encoding)
             if cached is None:
-                schedule = decode(instance, encoding)
-                metrics = compute_metrics(instance, schedule)
-                values = tuple(
-                    metrics.objective_value(objective)
-                    for objective in objective_tuple
-                )
-                cache[encoding] = (values, schedule, metrics)
-            return cache[encoding][0]
+                cached = evaluator.evaluate_multi(encoding, objective_tuple)
+                cache[encoding] = cached
+            return cached
 
         initial: list[Encoding] = []
         for rule in DISPATCH_RULES:
@@ -200,7 +198,10 @@ class NSGA2Scheduler:
             except Exception:  # pragma: no cover
                 pass
         while len(initial) < population_size:
-            initial.append(random_encoding(instance, rng))
+            if len(initial) % 2 == 0:
+                initial.append(smart_random_encoding(instance, rng))
+            else:
+                initial.append(random_encoding(instance, rng))
         population = [
             _Individual(encoding, evaluate(encoding))
             for encoding in initial[:population_size]
@@ -264,9 +265,11 @@ class NSGA2Scheduler:
         fronts = _fast_non_dominated_sort(population)
         unique: dict[tuple[float, ...], ParetoSolution] = {}
         for individual in fronts[0]:
-            values, schedule, metrics = cache[individual.encoding]
+            values = cache[individual.encoding]
             key = tuple(round(value, 8) for value in values)
             if key not in unique:
+                schedule = decode(instance, individual.encoding)
+                metrics = compute_metrics(instance, schedule)
                 unique[key] = ParetoSolution(
                     encoding=individual.encoding,
                     schedule=schedule,

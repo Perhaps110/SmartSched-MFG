@@ -36,7 +36,7 @@ from ..models import (
 )
 from ..results import HistoryPoint, SolveResult
 from .base import BaseScheduler
-from .encoding import decode, dispatch_encoding, flatten_operations
+from .encoding import best_dispatch_encoding, decode, flatten_operations
 
 
 def _ortools_version() -> str:
@@ -207,7 +207,9 @@ class CPSATScheduler(BaseScheduler):
             raise ValueError(f"不支持的优化目标：{objective}")
 
         if parameters.get("use_hint", True):
-            self._add_dispatch_hint(instance, operations, model, starts, ends, assignments)
+            self._add_dispatch_hint(
+                instance, operations, model, starts, ends, assignments, objective
+            )
 
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = float(time_limit)
@@ -361,6 +363,12 @@ class CPSATScheduler(BaseScheduler):
                 for other in indices:
                     if index == other:
                         continue
+                    # Same-job precedence forbids a later operation from preceding an earlier one.
+                    if (
+                        operations[index].job_id == operations[other].job_id
+                        and operations[index].sequence > operations[other].sequence
+                    ):
+                        continue
                     arc = model.NewBoolVar(f"arc_{machine.id}_{index}_{other}")
                     model.AddImplication(arc, assignment)
                     model.AddImplication(
@@ -402,9 +410,10 @@ class CPSATScheduler(BaseScheduler):
         starts: dict[int, cp_model.IntVar],
         ends: dict[int, cp_model.IntVar],
         assignments: dict[tuple[int, str], cp_model.IntVar],
+        objective: Objective = Objective.MAKESPAN,
     ) -> None:
         try:
-            encoding = dispatch_encoding(instance, "EDD")
+            encoding, _ = best_dispatch_encoding(instance, objective)
             schedule = decode(instance, encoding)
         except Exception:  # pragma: no cover - hints must never break solving
             return

@@ -108,12 +108,20 @@ def find_start(
     return start
 
 
-def decode(instance: Instance, encoding: Encoding, *, verify: bool = True) -> Schedule:
-    """Decode into an append-only (semi-active) list schedule.
+def decode(
+    instance: Instance,
+    encoding: Encoding,
+    *,
+    verify: bool = True,
+    active: bool = True,
+) -> Schedule:
+    """Decode into an active (left-shift) or semi-active list schedule.
 
-    Each operation is placed after the current job-ready time and the current
-    machine-ready time.  The decoder does not insert an operation into an
-    earlier idle gap, so the label "active schedule" would be too strong.
+    When ``active=True`` (default), each operation is inserted into the earliest
+    feasible idle gap on its assigned machine that respects job precedence,
+    release time, machine availability/downtime, and sequence-dependent setup
+    gaps before and after the inserted operation.  ``active=False`` preserves
+    the legacy append-only semi-active decoding.
     """
     if verify:
         validate_encoding(instance, encoding)
@@ -121,11 +129,12 @@ def decode(instance: Instance, encoding: Encoding, *, verify: bool = True) -> Sc
     flattened = flatten_operations(instance)
     next_operation = [0] * instance.num_jobs
     job_ready = [job.release_time for job in instance.jobs]
-    machine_state = {
+    machine_state: dict[str, dict[str, object]] = {
         machine.id: {
-            "ready": machine.available_from,
-            "family": machine.initial_family,
+            "avail_from": machine.available_from,
+            "init_family": machine.initial_family,
             "unavailable": machine.unavailable_times,
+            "intervals": [],  # list of (start, end, setup_family) sorted by start
         }
         for machine in instance.machines
     }
@@ -148,13 +157,52 @@ def decode(instance: Instance, encoding: Encoding, *, verify: bool = True) -> Sc
                 f"工序 {operation.id} 不能在设备 {machine_id} 上加工。"
             )
         duration = operation.processing_times[machine_id]
-        setup_gap = instance.setup_time(state["family"], operation.setup_family)
-        earliest = max(
-            job_ready[job_index],
-            int(state["ready"]) + setup_gap,
-        )
-        start = find_start(earliest, duration, state["unavailable"])
-        end = start + duration
+        unavailable = state["unavailable"]  # type: ignore[assignment]
+        intervals: list[tuple[int, int, str]] = state["intervals"]  # type: ignore[assignment]
+        ready_j = job_ready[job_index]
+        op_family = operation.setup_family
+
+        if not active:
+            if intervals:
+                prev_end, prev_family = intervals[-1][1], intervals[-1][2]
+            else:
+                prev_end = int(state["avail_from"])  # type: ignore[arg-type]
+                prev_family = str(state["init_family"])
+            setup_gap = instance.setup_time(prev_family, op_family)
+            earliest = max(ready_j, prev_end + setup_gap)
+            start = find_start(earliest, duration, unavailable)  # type: ignore[arg-type]
+            end = start + duration
+            intervals.append((start, end, op_family))
+        else:
+            avail_from = int(state["avail_from"])  # type: ignore[arg-type]
+            init_family = str(state["init_family"])
+            inserted_pos = len(intervals)
+            chosen_start = 0
+            chosen_end = 0
+            for idx in range(len(intervals) + 1):
+                if idx == 0:
+                    prev_end = avail_from
+                    prev_family = init_family
+                else:
+                    prev_end = intervals[idx - 1][1]
+                    prev_family = intervals[idx - 1][2]
+                setup_before = instance.setup_time(prev_family, op_family)
+                earliest = max(ready_j, prev_end + setup_before)
+                cand_start = find_start(earliest, duration, unavailable)  # type: ignore[arg-type]
+                cand_end = cand_start + duration
+                if idx < len(intervals):
+                    next_start, _, next_family = intervals[idx]
+                    setup_after = instance.setup_time(op_family, next_family)
+                    if cand_end + setup_after > next_start:
+                        continue
+                chosen_start = cand_start
+                chosen_end = cand_end
+                inserted_pos = idx
+                break
+            start = chosen_start
+            end = chosen_end
+            intervals.insert(inserted_pos, (start, end, op_family))
+
         entries.append(
             ScheduleEntry(
                 operation_id=operation.id,
@@ -167,12 +215,326 @@ def decode(instance: Instance, encoding: Encoding, *, verify: bool = True) -> Sc
         )
         next_operation[job_index] += 1
         job_ready[job_index] = end
-        state["ready"] = end
-        state["family"] = operation.setup_family
 
     if sum(next_operation) != instance.num_operations:
         raise EncodingError("解码后仍有工序未排程。")
     return Schedule(tuple(entries))
+
+
+@dataclass(frozen=True)
+class DecodedLayout:
+    """Lightweight decoded schedule arrays for fast evaluation and CP analysis."""
+
+    starts: tuple[int, ...]
+    ends: tuple[int, ...]
+    machine_indices: tuple[int, ...]
+    machine_sequences: tuple[tuple[int, ...], ...]
+    job_completions: tuple[int, ...]
+    makespan: int
+    total_completion: int
+    total_tardiness: int
+    weighted_tardiness: int
+
+    def objective_value(self, objective: Objective) -> float:
+        if objective == Objective.MAKESPAN:
+            return float(self.makespan)
+        if objective == Objective.TOTAL_COMPLETION:
+            return float(self.total_completion)
+        if objective == Objective.TOTAL_TARDINESS:
+            return float(self.total_tardiness)
+        return float(self.weighted_tardiness)
+
+
+class FastEvaluator:
+    """Pre-indexed lightweight decoder and objective evaluator for an Instance.
+
+    Eliminates repeated object creation and full IE-metric computation inside
+    metaheuristic search loops while staying 100% consistent with ``decode``
+    and ``compute_metrics``.
+    """
+
+    def __init__(self, instance: Instance) -> None:
+        self.instance = instance
+        self.num_jobs = instance.num_jobs
+        self.num_machines = instance.num_machines
+        self.num_operations = instance.num_operations
+
+        self.machine_ids: tuple[str, ...] = tuple(m.id for m in instance.machines)
+        self.machine_to_idx: dict[str, int] = {
+            mid: idx for idx, mid in enumerate(self.machine_ids)
+        }
+        self.machine_avail_from: tuple[int, ...] = tuple(
+            m.available_from for m in instance.machines
+        )
+        self.machine_unavail: tuple[tuple[tuple[int, int], ...], ...] = tuple(
+            m.unavailable_times for m in instance.machines
+        )
+
+        # Build integer setup family table
+        family_names: list[str] = []
+        family_to_idx: dict[str, int] = {}
+
+        def _reg_family(name: str) -> int:
+            idx = family_to_idx.get(name)
+            if idx is None:
+                idx = len(family_names)
+                family_names.append(name)
+                family_to_idx[name] = idx
+            return idx
+
+        for m in instance.machines:
+            _reg_family(m.initial_family)
+        for job in instance.jobs:
+            for op in job.operations:
+                _reg_family(op.setup_family)
+        for f1, f2 in instance.setup_times:
+            _reg_family(f1)
+            _reg_family(f2)
+
+        n_fam = len(family_names)
+        setup_mat = [[0] * n_fam for _ in range(n_fam)]
+        for i, f1 in enumerate(family_names):
+            for j, f2 in enumerate(family_names):
+                setup_mat[i][j] = instance.setup_time(f1, f2)
+        self.setup_matrix: tuple[tuple[int, ...], ...] = tuple(
+            tuple(row) for row in setup_mat
+        )
+        self.has_setup: bool = any(
+            v > 0 for row in self.setup_matrix for v in row
+        )
+        self.machine_init_family: tuple[int, ...] = tuple(
+            family_to_idx[m.initial_family] for m in instance.machines
+        )
+
+        # Flatten jobs & operations
+        job_ops: list[tuple[int, ...]] = []
+        op_job: list[int] = []
+        op_seq_in_job: list[int] = []
+        op_family: list[int] = []
+        op_durations: list[dict[int, int]] = []
+        op_eligible: list[tuple[int, ...]] = []
+        op_fastest_machine: list[str] = []
+
+        cursor = 0
+        for j_idx, job in enumerate(instance.jobs):
+            group: list[int] = []
+            for s_idx, op in enumerate(job.operations):
+                group.append(cursor)
+                op_job.append(j_idx)
+                op_seq_in_job.append(s_idx)
+                op_family.append(family_to_idx[op.setup_family])
+                dmap = {
+                    self.machine_to_idx[mid]: dur
+                    for mid, dur in op.processing_times.items()
+                }
+                op_durations.append(dmap)
+                op_eligible.append(tuple(self.machine_to_idx[m] for m in op.eligible_machines))
+                op_fastest_machine.append(op.fastest_machine)
+                cursor += 1
+            job_ops.append(tuple(group))
+
+        self.job_ops: tuple[tuple[int, ...], ...] = tuple(job_ops)
+        self.job_release: tuple[int, ...] = tuple(j.release_time for j in instance.jobs)
+        self.job_due: tuple[int | None, ...] = tuple(j.due_date for j in instance.jobs)
+        self.job_priority: tuple[int, ...] = tuple(j.priority for j in instance.jobs)
+        self.op_job: tuple[int, ...] = tuple(op_job)
+        self.op_seq_in_job: tuple[int, ...] = tuple(op_seq_in_job)
+        self.op_family: tuple[int, ...] = tuple(op_family)
+        self.op_durations: tuple[dict[int, int], ...] = tuple(op_durations)
+        self.op_eligible: tuple[tuple[int, ...], ...] = tuple(op_eligible)
+        self.op_fastest_machine: tuple[str, ...] = tuple(op_fastest_machine)
+        self.flexible_ops: tuple[int, ...] = tuple(
+            i for i, elig in enumerate(op_eligible) if len(elig) > 1
+        )
+
+    def _decode_core(
+        self, encoding: Encoding, *, active: bool = True
+    ) -> tuple[
+        list[int],
+        list[int],
+        list[int],
+        list[list[tuple[int, int, int, int]]],
+        list[int],
+    ]:
+        n_ops = self.num_operations
+        n_jobs = self.num_jobs
+        n_mach = self.num_machines
+
+        starts = [0] * n_ops
+        ends = [0] * n_ops
+        mach_indices = [0] * n_ops
+        next_op = [0] * n_jobs
+        job_ready = list(self.job_release)
+        # Per machine: list of (start, end, family_idx, global_op_idx)
+        mach_intervals: list[list[tuple[int, int, int, int]]] = [
+            [] for _ in range(n_mach)
+        ]
+
+        job_ops = self.job_ops
+        op_durations = self.op_durations
+        op_family = self.op_family
+        m_to_idx = self.machine_to_idx
+        avail_from = self.machine_avail_from
+        init_fam = self.machine_init_family
+        unavail_all = self.machine_unavail
+        setup_mat = self.setup_matrix
+        has_setup = self.has_setup
+        machines_gene = encoding.machines
+
+        for j_idx in encoding.os:
+            occ = next_op[j_idx]
+            g_idx = job_ops[j_idx][occ]
+            m_idx = m_to_idx[machines_gene[g_idx]]
+            dur = op_durations[g_idx][m_idx]
+            fam = op_family[g_idx]
+            ready_j = job_ready[j_idx]
+            intervals = mach_intervals[m_idx]
+            unavail = unavail_all[m_idx]
+
+            if not active:
+                if intervals:
+                    prev_end = intervals[-1][1]
+                    prev_fam = intervals[-1][2]
+                else:
+                    prev_end = avail_from[m_idx]
+                    prev_fam = init_fam[m_idx]
+                gap = setup_mat[prev_fam][fam] if has_setup else 0
+                earliest = ready_j if ready_j >= prev_end + gap else prev_end + gap
+                if unavail:
+                    start = find_start(earliest, dur, unavail)
+                else:
+                    start = earliest
+                end = start + dur
+                intervals.append((start, end, fam, g_idx))
+            else:
+                m_avail = avail_from[m_idx]
+                m_init_fam = init_fam[m_idx]
+                n_int = len(intervals)
+                ins_pos = n_int
+                c_start = 0
+                c_end = 0
+                for idx in range(n_int + 1):
+                    if idx == 0:
+                        prev_end = m_avail
+                        prev_fam = m_init_fam
+                    else:
+                        prev_end = intervals[idx - 1][1]
+                        prev_fam = intervals[idx - 1][2]
+                    gap_before = setup_mat[prev_fam][fam] if has_setup else 0
+                    earliest = ready_j if ready_j >= prev_end + gap_before else prev_end + gap_before
+                    if unavail:
+                        cand_start = find_start(earliest, dur, unavail)
+                    else:
+                        cand_start = earliest
+                    cand_end = cand_start + dur
+                    if idx < n_int:
+                        next_start, _, next_fam, _ = intervals[idx]
+                        gap_after = setup_mat[fam][next_fam] if has_setup else 0
+                        if cand_end + gap_after > next_start:
+                            continue
+                    c_start = cand_start
+                    c_end = cand_end
+                    ins_pos = idx
+                    break
+                start = c_start
+                end = c_end
+                intervals.insert(ins_pos, (start, end, fam, g_idx))
+
+            starts[g_idx] = start
+            ends[g_idx] = end
+            mach_indices[g_idx] = m_idx
+            next_op[j_idx] = occ + 1
+            job_ready[j_idx] = end
+
+        return starts, ends, mach_indices, mach_intervals, job_ready
+
+    def evaluate_objective(
+        self,
+        encoding: Encoding,
+        objective: Objective,
+        *,
+        active: bool = True,
+    ) -> float:
+        _, _, _, _, job_comp = self._decode_core(encoding, active=active)
+        if objective == Objective.MAKESPAN:
+            return float(max(job_comp) if job_comp else 0)
+        if objective == Objective.TOTAL_COMPLETION:
+            return float(sum(job_comp))
+        if objective == Objective.TOTAL_TARDINESS:
+            total = 0
+            for comp, due in zip(job_comp, self.job_due):
+                if due is not None and comp > due:
+                    total += comp - due
+            return float(total)
+        # WEIGHTED_TARDINESS
+        total = 0
+        for comp, due, prio in zip(job_comp, self.job_due, self.job_priority):
+            if due is not None and comp > due:
+                total += (comp - due) * prio
+        return float(total)
+
+    def evaluate_multi(
+        self,
+        encoding: Encoding,
+        objectives: Sequence[Objective],
+        *,
+        active: bool = True,
+    ) -> tuple[float, ...]:
+        _, _, _, _, job_comp = self._decode_core(encoding, active=active)
+        makespan = float(max(job_comp) if job_comp else 0)
+        total_comp = float(sum(job_comp))
+        res: list[float] = []
+        for obj in objectives:
+            if obj == Objective.MAKESPAN:
+                res.append(makespan)
+            elif obj == Objective.TOTAL_COMPLETION:
+                res.append(total_comp)
+            elif obj == Objective.TOTAL_TARDINESS:
+                t = 0
+                for comp, due in zip(job_comp, self.job_due):
+                    if due is not None and comp > due:
+                        t += comp - due
+                res.append(float(t))
+            else:
+                t = 0
+                for comp, due, prio in zip(job_comp, self.job_due, self.job_priority):
+                    if due is not None and comp > due:
+                        t += (comp - due) * prio
+                res.append(float(t))
+        return tuple(res)
+
+    def decode_detailed(
+        self,
+        encoding: Encoding,
+        *,
+        active: bool = True,
+    ) -> DecodedLayout:
+        starts, ends, mach_indices, mach_intervals, job_comp = self._decode_core(
+            encoding, active=active
+        )
+        makespan = max(job_comp) if job_comp else 0
+        total_comp = sum(job_comp)
+        total_tardy = 0
+        weighted_tardy = 0
+        for comp, due, prio in zip(job_comp, self.job_due, self.job_priority):
+            if due is not None and comp > due:
+                t = comp - due
+                total_tardy += t
+                weighted_tardy += t * prio
+        mach_seqs = tuple(
+            tuple(item[3] for item in intervals) for intervals in mach_intervals
+        )
+        return DecodedLayout(
+            starts=tuple(starts),
+            ends=tuple(ends),
+            machine_indices=tuple(mach_indices),
+            machine_sequences=mach_seqs,
+            job_completions=tuple(job_comp),
+            makespan=makespan,
+            total_completion=total_comp,
+            total_tardiness=total_tardy,
+            weighted_tardiness=weighted_tardy,
+        )
 
 
 def evaluate(
@@ -247,12 +609,12 @@ def best_dispatch_encoding(
     This is a standard multi-start initialisation, not a hard-coded solution:
     every candidate is decoded and measured by the same evaluator.
     """
+    evaluator = FastEvaluator(instance)
     best_encoding: Encoding | None = None
     best_value = math.inf
     for rule in DISPATCH_RULES:
         encoding = dispatch_encoding(instance, rule)
-        schedule = decode(instance, encoding)
-        value = compute_metrics(instance, schedule).objective_value(objective)
+        value = evaluator.evaluate_objective(encoding, objective)
         if value < best_value:
             best_value = value
             best_encoding = encoding
@@ -272,6 +634,29 @@ def random_encoding(instance: Instance, rng: random.Random) -> Encoding:
         rng.choice(operation.eligible_machines) for operation in operations
     )
     return Encoding(os=tuple(labels), machines=machines)
+
+
+def smart_random_encoding(
+    instance: Instance, rng: random.Random, *, bias_fast: float = 0.6
+) -> Encoding:
+    """FJSP-aware random encoding that favours faster eligible machines."""
+    labels: list[int] = []
+    for job_index, job in enumerate(instance.jobs):
+        labels.extend([job_index] * len(job.operations))
+    rng.shuffle(labels)
+    operations = flatten_operations(instance)
+    machines: list[str] = []
+    for op in operations:
+        if len(op.eligible_machines) == 1 or rng.random() >= bias_fast:
+            machines.append(rng.choice(op.eligible_machines))
+        else:
+            # Prefer fastest or near-fastest machine with slight tie randomization
+            ranked = sorted(
+                op.eligible_machines, key=lambda m: (op.processing_times[m], m)
+            )
+            top_k = ranked[: min(2, len(ranked))]
+            machines.append(top_k[0] if len(top_k) == 1 or rng.random() < 0.7 else top_k[1])
+    return Encoding(os=tuple(labels), machines=tuple(machines))
 
 
 def encoding_from_sequence(

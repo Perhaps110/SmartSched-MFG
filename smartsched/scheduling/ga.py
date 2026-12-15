@@ -14,10 +14,12 @@ from .base import BaseScheduler
 from .encoding import (
     DISPATCH_RULES,
     Encoding,
+    FastEvaluator,
     decode,
     dispatch_encoding,
     flatten_operations,
     random_encoding,
+    smart_random_encoding,
     validate_encoding,
 )
 from .moves import insert_position, swap_positions
@@ -109,7 +111,13 @@ def mutate(
                     if machine != current
                 ]
                 if alternatives:
-                    machines[index] = rng.choice(alternatives)
+                    if len(alternatives) > 1 and rng.random() < 0.65:
+                        machines[index] = min(
+                            alternatives,
+                            key=lambda m: (operation.processing_times[m], m),
+                        )
+                    else:
+                        machines[index] = rng.choice(alternatives)
         result = Encoding(result.os, tuple(machines))
     validate_encoding(instance, result)
     return result
@@ -135,25 +143,27 @@ class GeneticAlgorithmScheduler(BaseScheduler):
         self.assert_supported(instance)
         started = time.perf_counter()
         rng = random.Random(seed if seed is not None else 0)
-        population_size = int(parameters.get("population_size", 40))
-        generations = int(parameters.get("generations", 100))
+        population_size = int(parameters.get("population_size", 50))
+        generations = int(parameters.get("generations", 300))
         crossover_rate = float(parameters.get("crossover_rate", 0.9))
         mutation_rate = float(parameters.get("mutation_rate", 0.25))
         machine_mutation_rate = float(parameters.get("machine_mutation_rate", 0.1))
         tournament_size = int(parameters.get("tournament_size", 3))
         elitism = int(parameters.get("elitism", 2))
+        stagnant_limit = int(parameters.get("stagnant_limit", 25))
         if population_size < 2:
             raise ValueError("population_size 至少为 2。")
         if not 0 <= crossover_rate <= 1 or not 0 <= mutation_rate <= 1:
             raise ValueError("交叉率与变异率必须在 [0, 1] 内。")
 
+        evaluator = FastEvaluator(instance)
         cache: dict[Encoding, float] = {}
 
         def fitness(encoding: Encoding) -> float:
             cached = cache.get(encoding)
             if cached is not None:
                 return cached
-            value = float(compute_metrics(instance, decode(instance, encoding, verify=False)).objective_value(objective))
+            value = evaluator.evaluate_objective(encoding, objective)
             cache[encoding] = value
             return value
 
@@ -169,7 +179,10 @@ class GeneticAlgorithmScheduler(BaseScheduler):
             )[:population_size]
         initial = list(seed_encodings)
         while len(initial) < population_size:
-            initial.append(random_encoding(instance, rng))
+            if len(initial) % 2 == 0:
+                initial.append(smart_random_encoding(instance, rng))
+            else:
+                initial.append(random_encoding(instance, rng))
         population = [_Individual(encoding, fitness(encoding)) for encoding in initial]
         population.sort(key=lambda individual: individual.value)
         best = population[0]
@@ -182,6 +195,7 @@ class GeneticAlgorithmScheduler(BaseScheduler):
                 note="initial population",
             )
         ]
+        stagnant = 0
 
         for generation in range(1, generations + 1):
             if time.perf_counter() - started >= time_limit:
@@ -207,6 +221,24 @@ class GeneticAlgorithmScheduler(BaseScheduler):
             )[:population_size]
             if population[0].value < best.value:
                 best = population[0]
+                stagnant = 0
+            else:
+                stagnant += 1
+                if stagnant >= stagnant_limit and population_size >= 6:
+                    # Refresh worst 20% to preserve diversity while keeping elites
+                    refresh_count = max(1, population_size // 5)
+                    keep = population_size - refresh_count
+                    for r_idx in range(keep, population_size):
+                        immigrant = (
+                            smart_random_encoding(instance, rng)
+                            if r_idx % 2 == 0
+                            else random_encoding(instance, rng)
+                        )
+                        population[r_idx] = _Individual(immigrant, fitness(immigrant))
+                    population.sort(key=lambda individual: individual.value)
+                    if population[0].value < best.value:
+                        best = population[0]
+                    stagnant = 0
             mean_value = sum(individual.value for individual in population) / len(population)
             history.append(
                 HistoryPoint(

@@ -13,11 +13,12 @@ from ..results import HistoryPoint, SolveResult
 from .base import BaseScheduler
 from .encoding import (
     Encoding,
+    FastEvaluator,
     best_dispatch_encoding,
     decode,
     dispatch_encoding,
 )
-from .moves import random_neighbor
+from .moves import guided_random_neighbor
 
 
 class SimulatedAnnealingScheduler(BaseScheduler):
@@ -41,25 +42,32 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         started = time.perf_counter()
         rng = random.Random(seed if seed is not None else 0)
         initial_rule = str(parameters.get("initial_rule", "BEST")).upper()
-        iterations = int(parameters.get("iterations", 1500))
-        cooling_rate = float(parameters.get("cooling_rate", 0.97))
+        iterations = int(parameters.get("iterations", 50000))
+        cooling_rate = float(parameters.get("cooling_rate", 0.985))
         minimum_temperature = float(parameters.get("minimum_temperature", 1e-3))
         machine_probability = float(parameters.get("machine_probability", 0.2))
-        history_interval = int(parameters.get("history_interval", 50))
+        critical_probability = float(parameters.get("critical_probability", 0.65))
+        reheat = bool(parameters.get("reheat", True))
+        history_interval = int(parameters.get("history_interval", 200))
+        default_markov = (
+            1
+            if iterations <= 300
+            else max(10, min(40, max(instance.num_operations // 2, 10)))
+        )
+        markov_length = int(parameters.get("markov_length", default_markov))
         if not 0 < cooling_rate < 1:
             raise ValueError("cooling_rate 必须在 (0, 1) 内。")
         if iterations < 1:
             raise ValueError("iterations 必须为正整数。")
+        if markov_length < 1:
+            raise ValueError("markov_length 必须为正整数。")
 
+        evaluator = FastEvaluator(instance)
         if initial_rule == "BEST":
             current, current_value = best_dispatch_encoding(instance, objective)
         else:
             current = dispatch_encoding(instance, initial_rule)
-            current_value = float(
-                compute_metrics(instance, decode(instance, current)).objective_value(
-                    objective
-                )
-            )
+            current_value = evaluator.evaluate_objective(current, objective)
         best = current
         best_value = current_value
         cache: dict[Encoding, float] = {current: current_value}
@@ -67,11 +75,7 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         def evaluate(encoding: Encoding) -> float:
             cached = cache.get(encoding)
             if cached is None:
-                cached = float(
-                    compute_metrics(instance, decode(instance, encoding)).objective_value(
-                        objective
-                    )
-                )
+                cached = evaluator.evaluate_objective(encoding, objective)
                 cache[encoding] = cached
             return cached
 
@@ -80,8 +84,13 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         if initial_temperature is None:
             deltas: list[float] = []
             for _ in range(20):
-                neighbor, _move = random_neighbor(
-                    instance, current, rng, machine_probability=machine_probability
+                neighbor, _move = guided_random_neighbor(
+                    evaluator,
+                    current,
+                    rng,
+                    objective,
+                    critical_probability=critical_probability,
+                    machine_probability=machine_probability,
                 )
                 delta = evaluate(neighbor) - current_value
                 if delta > 0:
@@ -103,12 +112,18 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         ]
         accepted = 0
         completed = 0
+        reheats = 0
 
         for iteration in range(1, iterations + 1):
             if time.perf_counter() - started >= time_limit:
                 break
-            candidate, _move = random_neighbor(
-                instance, current, rng, machine_probability=machine_probability
+            candidate, _move = guided_random_neighbor(
+                evaluator,
+                current,
+                rng,
+                objective,
+                critical_probability=critical_probability,
+                machine_probability=machine_probability,
             )
             candidate_value = evaluate(candidate)
             delta = candidate_value - current_value
@@ -120,7 +135,8 @@ class SimulatedAnnealingScheduler(BaseScheduler):
                     best = current
                     best_value = current_value
             completed = iteration
-            temperature = max(minimum_temperature, temperature * cooling_rate)
+            if iteration % markov_length == 0:
+                temperature = max(minimum_temperature, temperature * cooling_rate)
             if (
                 iteration % history_interval == 0
                 or current_value <= best_value
@@ -135,7 +151,13 @@ class SimulatedAnnealingScheduler(BaseScheduler):
                     )
                 )
             if temperature <= minimum_temperature and iteration > 1:
-                break
+                if reheat and time.perf_counter() - started < time_limit:
+                    reheats += 1
+                    current = best
+                    current_value = best_value
+                    temperature = max(minimum_temperature * 10.0, float(initial_temperature) * 0.35)
+                else:
+                    break
 
         schedule = decode(instance, best)
         metrics = compute_metrics(instance, schedule)
@@ -177,6 +199,8 @@ class SimulatedAnnealingScheduler(BaseScheduler):
                 "optimality_proven": False,
                 "accepted_moves": accepted,
                 "evaluations": len(cache),
+                "reheats": reheats,
+                "markov_length": markov_length,
                 "note": "启发式算法；可行解不代表最优。",
             },
             solution_encoding=best,

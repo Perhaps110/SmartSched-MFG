@@ -29,35 +29,37 @@ ALGORITHM_ORDER = [
 # name -> (type, default, minimum, maximum, step, label, help)
 PARAM_SPECS: dict[str, dict[str, tuple]] = {
     "GA": {
-        "population_size": (int, 40, 6, 400, 1, "种群规模", "每代保留的个体数。"),
-        "generations": (int, 100, 1, 2000, 1, "最大代数", "时间预算先到则提前停止。"),
+        "population_size": (int, 50, 6, 400, 1, "种群规模", "每代保留的个体数。"),
+        "generations": (int, 300, 1, 2000, 1, "最大代数", "时间预算先到则提前停止。"),
         "crossover_rate": (float, 0.9, 0.0, 1.0, 0.05, "交叉率", "工件的作业集交叉概率。"),
         "mutation_rate": (float, 0.25, 0.0, 1.0, 0.05, "序列变异率", "交换或插入工序标签的概率。"),
         "machine_mutation_rate": (float, 0.1, 0.0, 1.0, 0.01, "机器变异率", "逐工序改选可加工设备的概率。"),
     },
     "SA": {
-        "iterations": (int, 1500, 10, 200000, 100, "最大迭代数", "时间预算先到则提前停止。"),
-        "cooling_rate": (float, 0.97, 0.5, 0.9999, 0.005, "冷却率", "温度每步乘以该系数。"),
+        "iterations": (int, 50000, 10, 200000, 500, "最大迭代数", "时间预算先到则提前停止。"),
+        "cooling_rate": (float, 0.985, 0.5, 0.9999, 0.005, "冷却率", "每个温度平台后温度乘以该系数。"),
         "machine_probability": (float, 0.2, 0.0, 1.0, 0.05, "机器邻域概率", "随机步选择设备改选的概率。"),
+        "reheat": (bool, True, None, None, None, "触底升温重启", "温度降至下限后从当前最优适度升温继续探索。"),
     },
     "TS": {
-        "iterations": (int, 300, 1, 20000, 10, "最大迭代数", "时间预算先到则提前停止。"),
+        "iterations": (int, 1000, 1, 20000, 50, "最大迭代数", "时间预算先到则提前停止。"),
         "tenure": (int, 7, 1, 50, 1, "禁忌期限", "一次移动被禁止的迭代数。"),
         "max_pair_swaps": (int, 1000, 10, 20000, 50, "成对交换上限", "大实例中的邻域采样上限。"),
     },
     "Hybrid GA+TS": {
-        "population_size": (int, 40, 6, 400, 1, "GA 种群规模", "全局搜索阶段。"),
-        "generations": (int, 80, 1, 1000, 1, "GA 最大代数", "局部搜索可能继续使用剩余预算。"),
+        "population_size": (int, 45, 6, 400, 1, "GA 种群规模", "全局搜索阶段。"),
+        "generations": (int, 180, 1, 1000, 1, "GA 最大代数", "局部搜索可能继续使用剩余预算。"),
         "ga_share": (float, 0.6, 0.05, 0.95, 0.05, "GA 时间份额", "其余时间交给禁忌搜索强化。"),
-        "ts_iterations": (int, 120, 1, 10000, 10, "TS 最大迭代数", "局部搜索上限。"),
+        "ts_iterations": (int, 400, 1, 10000, 50, "TS 最大迭代数", "终局局部搜索上限。"),
     },
     "CP-SAT": {
-        "use_hint": (bool, True, None, None, None, "使用 EDD 初始提示", "提示只影响搜索，不限制最优解。"),
+        "use_hint": (bool, True, None, None, None, "使用最优规则初始提示", "提示只影响搜索，不限制最优解。"),
+        "num_search_workers": (int, 1, 1, 16, 1, "并行搜索线程数", "1 为严格确定性；大于 1 可启用多核并行加速。"),
         "relative_gap_limit": (float, 0.0, 0.0, 0.5, 0.01, "允许的最优性差距", "0 表示要求证明最优；大于 0 可在达到差距时提前停止。"),
     },
     "NSGA-II": {
-        "population_size": (int, 40, 6, 300, 1, "种群规模", "NSGA-II 主种群。"),
-        "generations": (int, 80, 1, 1000, 1, "最大代数", "时间预算先到则提前停止。"),
+        "population_size": (int, 50, 6, 300, 1, "种群规模", "NSGA-II 主种群。"),
+        "generations": (int, 150, 1, 1000, 1, "最大代数", "时间预算先到则提前停止。"),
     },
 }
 
@@ -243,7 +245,7 @@ def render() -> None:
                 else:
                     _number_widget(algorithm, name, spec)
         if algorithm == "CP-SAT":
-            st.caption("本版本固定单线程工作器（num_search_workers=1），以提高可复现性。")
+            st.caption("默认单线程（num_search_workers=1）以保证严格可复现性；需要加速时可调高并行线程数。")
         st.button(
             "恢复该算法默认参数",
             on_click=_reset_algorithm_parameters,
