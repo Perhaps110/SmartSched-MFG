@@ -1,0 +1,224 @@
+"""Algorithm execution page."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from ...models import Objective
+from ...scheduling.base import capability_label
+from ...scheduling.nsga2 import NSGA2Scheduler
+from ...scheduling.registry import ALGORITHM_SPECS, create_algorithm
+from ...validator import validate_schedule
+from ...visualization import convergence_figure, gantt_figure, pareto_front_figure
+from ..components import (
+    callout,
+    chip,
+    empty_state,
+    kpi_grid,
+    page_header,
+    plotly_chart,
+    section_label,
+)
+from ..state import current_instance, get_config
+from .params import collect_algorithm_params
+
+
+def _validate_then_store_single(instance, algorithm_name: str, result) -> None:
+    report = validate_schedule(instance, result.schedule)
+    if not report.is_feasible:
+        raise RuntimeError(
+            "求解结果未通过独立验证器："
+            + "；".join(
+                f"[{issue.code}] {issue.message}" for issue in report.issues[:4]
+            )
+        )
+    st.session_state["result"] = result
+    st.session_state["pareto_result"] = None
+    st.session_state["validation_report"] = report
+
+
+def render() -> None:
+    instance = current_instance()
+    config = get_config()
+    algorithm_name = config["algorithm"]
+    spec = ALGORITHM_SPECS[algorithm_name]
+    objective = Objective(config["objective_value"])
+    ensure_supported = instance.constraints <= spec.capabilities
+    page_header(
+        "Run optimisation",
+        "算法运行",
+        "算法核心独立于界面；本页只负责装配参数、调用统一接口，并把结果交给独立验证器。"
+        "同一个实例可以反复运行，结果只保存在当前会话中。",
+        chips=[
+            (algorithm_name, "dark"),
+            (objective.label_zh, ""),
+            (f"{config['time_limit']:.1f} s 预算", ""),
+            (f"seed {config['seed']}", ""),
+        ],
+    )
+    if not ensure_supported:
+        st.error(
+            "当前算法声明的能力不足："
+            + "、".join(capability_label(item) for item in instance.constraints - spec.capabilities)
+        )
+    callout(
+        "能力声明是硬约束：算法没有显式建模的约束会直接拒绝运行，而不是悄悄忽略。"
+    )
+
+    params = collect_algorithm_params(algorithm_name)
+    if algorithm_name == "NSGA-II":
+        primary = Objective(config["objective_value"])
+        secondary = config.get("secondary_objective")
+        if secondary == primary.value:
+            st.error("两个多目标不能相同，请回到「调度参数」修改第二目标。")
+            ensure_supported = False
+    with st.expander("本次运行的完整参数"):
+        st.json(
+            {
+                "algorithm": algorithm_name,
+                "objective": objective.value,
+                "time_limit_seconds": config["time_limit"],
+                "seed": config["seed"],
+                "parameters": params,
+                "instance_constraints": [
+                    item.value for item in sorted(instance.constraints, key=lambda x: x.value)
+                ],
+            }
+        )
+
+    if st.button(
+        "开始求解",
+        type="primary",
+        disabled=not ensure_supported,
+        key="run_solver",
+    ):
+        try:
+            with st.spinner(f"{algorithm_name} 正在求解…"):
+                if algorithm_name == "NSGA-II":
+                    objectives = [
+                        Objective(config["objective_value"]),
+                        Objective(config["secondary_objective"]),
+                    ]
+                    result = NSGA2Scheduler().solve(
+                        instance,
+                        objectives=objectives,
+                        time_limit=float(config["time_limit"]),
+                        seed=int(config["seed"]),
+                        **params,
+                    )
+                    for solution in result.front:
+                        report = validate_schedule(instance, solution.schedule)
+                        if not report.is_feasible:
+                            raise RuntimeError(
+                                "Pareto 解未通过独立验证器："
+                                + report.issues[0].message
+                            )
+                    st.session_state["pareto_result"] = result
+                    st.session_state["result"] = None
+                    st.session_state["validation_report"] = None
+                else:
+                    scheduler = create_algorithm(algorithm_name)
+                    result = scheduler.solve(
+                        instance,
+                        objective=objective,
+                        time_limit=float(config["time_limit"]),
+                        seed=int(config["seed"]),
+                        **params,
+                    )
+                    _validate_then_store_single(instance, algorithm_name, result)
+            st.success("求解完成，独立验证已通过。")
+        except Exception as exc:
+            st.error(f"运行失败：{type(exc).__name__}: {exc}")
+
+    result = st.session_state.get("result")
+    pareto = st.session_state.get("pareto_result")
+    section_label("01", "最近一次结果")
+    if result is not None:
+        metrics = result.metrics
+        tone = "ok" if result.proven_optimal else "warn"
+        st.markdown(
+            f"{chip(result.algorithm, 'dark')} {chip(result.status, tone)} "
+            f"{chip(result.objective.label_zh, '')} "
+            f"{chip(f'{result.runtime_seconds:.3f} s', '')}",
+            unsafe_allow_html=True,
+        )
+        kpi_grid(
+            [
+                {
+                    "label": "目标值",
+                    "value": f"{result.objective_value:g}",
+                    "caption": result.objective.value,
+                },
+                {
+                    "label": "Makespan",
+                    "value": f"{metrics.makespan}",
+                    "unit": "min",
+                    "caption": "最大完工时间",
+                },
+                {
+                    "label": "总拖期",
+                    "value": f"{metrics.total_tardiness}",
+                    "unit": "min",
+                    "caption": "所有订单拖期之和",
+                },
+                {
+                    "label": "平均利用率",
+                    "value": f"{metrics.average_utilization:.1%}",
+                    "caption": "加工时间 / Cmax",
+                },
+                {
+                    "label": "瓶颈设备",
+                    "value": metrics.bottleneck_machine,
+                    "caption": f"负载 {metrics.bottleneck_load} min",
+                },
+            ]
+        )
+        plotly_chart(
+            gantt_figure(
+                instance,
+                result.schedule,
+                title=f"{result.algorithm_label} / 当前排程",
+            ),
+            key="run_gantt",
+        )
+        left, right = st.columns([1, 1])
+        with left:
+            plotly_chart(convergence_figure(result), key="run_convergence")
+        with right:
+            with st.expander("求解器元数据", expanded=True):
+                st.json(
+                    {
+                        **dict(result.solver_metadata),
+                        "validation": "passed",
+                        "parameters": dict(result.parameters),
+                    },
+                    expanded=True,
+                )
+        if st.button("进入完整结果分析 →"):
+            st.session_state["nav"] = "结果分析"
+            st.rerun()
+    elif pareto is not None:
+        st.markdown(
+            f"{chip('NSGA-II', 'dark')} {chip(f'front {len(pareto.front)} 个解', 'ok')} "
+            f"{chip(f'{pareto.runtime_seconds:.3f} s', '')}",
+            unsafe_allow_html=True,
+        )
+        callout(
+            "Pareto 前沿上的每个点都对应一条真实可行排程。"
+            "启发式前沿不等同于已证明的完整 Pareto 最优集。"
+        )
+        plotly_chart(pareto_front_figure(pareto), key="run_pareto")
+        st.dataframe(
+            pareto.front_summary(),
+            width="stretch",
+            hide_index=True,
+        )
+        if st.button("进入结果分析查看 Pareto 解 →"):
+            st.session_state["nav"] = "结果分析"
+            st.rerun()
+    else:
+        empty_state(
+            "尚未运行",
+            "配置目标与时间预算后点击「开始求解」。调度规则会在毫秒级返回可行解，"
+            "CP-SAT 则尝试证明最优性。",
+        )

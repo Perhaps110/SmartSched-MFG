@@ -1,0 +1,14 @@
+{
+  "name": "smoke",
+  "datasets": ["case1", "ft06", "mk01"],
+  "algorithms": ["FCFS", "MWKR", "CP-SAT", "GA", "SA", "TS", "Hybrid GA+TS"],
+  "objective": "makespan",
+  "time_limit": 2.0,
+  "seeds": [0, 1, 2],
+  "parameters": {
+    "GA": {"population_size": 40, "generations": 150},
+    "SA": {"iterations": 1000},
+    "TS": {"iterations": 120},
+    "Hybrid GA+TS": {"population_size": 30, "generations": 50}
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "timestamp_utc": "2026-12-15T12:32:40.289424+00:00",
+  "platform": "Linux-6.12.23-android16-5-g41f4cb1fa7c7-abogki465038634-4k-aarch64-with-glibc2.39",
+  "machine": "aarch64",
+  "processor": "aarch64",
+  "cpu_count": 8,
+  "python": "3.12.15 (main, Oct 21 2026, 17:46:20) [Clang 23.1.3 ]",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "ortools": "9.15.6755",
+    "plotly": "7.2.0",
+    "streamlit": "1.68.0",
+    "openpyxl": "3.1.5"
+  },
+  "git_commit": null,
+  "note": "CPU 型号、内存和实际负载由运行者环境决定；性能数据不能脱离硬件比较。",
+  "time_limit_seconds": 3.0,
+  "objective": "makespan",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "algorithms": [
+    "FCFS",
+    "SPT",
+    "LPT",
+    "EDD",
+    "MWKR",
+    "CP-SAT",
+    "GA",
+    "SA",
+    "TS",
+    "Hybrid GA+TS"
+  ],
+  "datasets": [
+    "case1",
+    "case2",
+    "ft06",
+    "mk01"
+  ],
+  "parameter_overrides": {
+    "GA": {
+      "population_size": 40,
+      "generations": 200
+    },
+    "SA": {
+      "iterations": 1500
+    },
+    "TS": {
+      "iterations": 100
+    },
+    "Hybrid GA+TS": {
+      "population_size": 30,
+      "generations": 80,
+      "ts_iterations": 50
+    }
+  },
+  "validation_enabled": true,
+  "total_wall_seconds": 90.36344746500254,
+  "completed_runs": 120,
+  "error_runs": 0
+}

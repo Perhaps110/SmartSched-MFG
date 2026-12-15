@@ -1,0 +1,15 @@
+SmartSched
+==========
+
+Original source code and documentation in this repository are released under
+the MIT License (see LICENSE).
+
+Exception: benchmark instance files under datasets/benchmarks/ are
+redistributed from ScheduleOpt/benchmarks under Creative Commons
+Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0). See
+datasets/benchmarks/README.md and datasets/benchmarks/LICENSE for attribution,
+source commit, and license terms. Those data files are not relicensed as MIT.
+
+The project references public repositories and papers for research and
+teaching. References do not imply endorsement, and no third-party code or
+branding assets are copied into the core package.

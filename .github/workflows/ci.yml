@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Verify package entry points
+        run: |
+          python -m smartsched list-cases
+          python examples/01_solve_case1.py
+          python examples/03_dynamic_breakdown.py
+
+      - name: Lint with Ruff
+        run: python -m ruff check smartsched tests examples app.py
+
+      - name: Run tests with coverage
+        run: |
+          python -m pytest --cov=smartsched --cov-report=term-missing
+
+      - name: Run a short benchmark smoke test
+        run: |
+          python -m smartsched solve --instance ft06 --algorithm CP-SAT --time-limit 5 --seed 0
