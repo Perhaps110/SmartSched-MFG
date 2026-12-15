@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Date: 2026-12-15
-- Stage: local release-candidate / research-teaching edition
+- Stage: published research-teaching edition
 - Version: `0.1.0`
 - Location: `/root/workspace/SmartSched`
-- Git: local repository initialized, branch `main`, files staged; **not committed, no remote, nothing pushed**. Author identity was not invented; configure `user.name`/`user.email` and make the first commit yourself.
-- Public status: NOT published to GitHub; no stars/users/contributors/releases are claimed.
+- Git: branch `main` is published at <https://github.com/Perhaps110/111>; the first SmartSched import commit is `f8a8380`, authored as `Perhaps110 <366919367+Perhaps110@users.noreply.github.com>`. The repository's original README is preserved as `README_ORIGINAL.md`.
+- Public status: published; no stars, users, contributors or releases are claimed. The first GitHub Actions run completed with success on Python 3.11 and 3.12.
 
 ## What is complete
 
@@ -88,7 +88,7 @@ and checked with Chromium. A local service may still be running on port 8501 for
 4. **CSV loses setup matrix and downtime.** JSON/Excel are required for lossless exchange.
 5. **Dispatch rules are simple list schedulers**, not an online event-driven dispatcher.
 6. **Experiment scope is limited:** one hardware/software setting, 3 seeds, no formal significance tests or confidence intervals yet. Best-of-seed tables are not means.
-7. **CI only exists as a local workflow file.** There is no remote run badge and no actual push.
+7. **Remote CI is now verified for the import commit** (run `49552251868`, Python 3.11/3.12). It runs the test suite and short smoke checks, not full benchmark performance evaluation; later commits need their own run.
 8. **Windows `.bat` has not been run in a native Windows cmd/PowerShell session.** The Linux script was executed successfully; cross-platform CI tests only Python.
 9. **Full docs/datasets are repository assets.** A non-editable wheel may not contain them; use the repository with `pip install -e .` as documented.
 10. **Some core-adjacent coverage is below 90%** (benchmark/data I/O/experiment orchestration). Algorithm and validator targets are met, but future changes should increase error-path coverage.
@@ -97,19 +97,18 @@ and checked with Chromium. A local service may still be running on port 8501 for
 
 ## Next steps, in priority order
 
-1. Set your real Git author identity and make the first local commit; inspect `git diff --cached` if staging looks wrong.
-2. Create an empty GitHub repository and push **only after you approve**; then verify the CI run.
-3. Run `start_windows.bat` on a real Windows machine and record the result.
-4. Add more seeds and statistical tests to the experiment report (paired tests, confidence intervals).
-5. Decide if a configurable dynamic scenario editor and multi-event rolling horizon should be the next feature.
-6. Improve error-path tests for `dataio.py`, `benchmark.py`, `experiments.py`.
-7. Add a persistence layer (SQLite) for experiment history if the project becomes a maintained platform.
-8. Only after the simulator/data protocol is stable, start an RL/GNN or energy research branch.
+1. Decide whether to rename the repository from `111` to `SmartSched` and update its description/topics; this requires explicit approval.
+2. Run `start_windows.bat` on a real Windows machine and record the result.
+3. Add more seeds and statistical tests to the experiment report (paired tests, confidence intervals).
+4. Decide if a configurable dynamic scenario editor and multi-event rolling horizon should be the next feature.
+5. Improve error-path tests for `dataio.py`, `benchmark.py`, `experiments.py`.
+6. Add a persistence layer (SQLite) for experiment history if the project becomes a maintained platform.
+7. Only after the simulator/data protocol is stable, start an RL/GNN or energy research branch.
 
 ## Rules for resuming
 
 - Read `AGENTS.md`, `TASKS.md`, `ARCHITECTURE.md` first.
-- Do not push, publish, buy services or change licenses without explicit approval.
+- Do not push new changes, rename the repository, buy services or change licenses without explicit approval.
 - Do not delete failing tests or change the validator to make a bad schedule pass.
 - Do not label heuristic results as optimal.
 - Do not report results without rerunning after a model/code/budget change.

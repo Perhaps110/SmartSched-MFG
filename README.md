@@ -8,6 +8,7 @@ English | [中文](README_CN.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0f5e56.svg)](LICENSE)
 [![Benchmark data: CC-BY-SA-4.0](https://img.shields.io/badge/Data-CC--BY--SA--4.0-c27a3a.svg)](datasets/benchmarks/README.md)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-17211f.svg)](pyproject.toml)
+[![CI](https://github.com/Perhaps110/111/actions/workflows/ci.yml/badge.svg)](https://github.com/Perhaps110/111/actions/workflows/ci.yml)
 
 **Repository:** <https://github.com/Perhaps110/111>
 
