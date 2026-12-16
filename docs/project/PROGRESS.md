@@ -2,11 +2,11 @@
 
 ## 0.2.0 · SmartSched MFG
 
-- 基于 Perhaps110/111 的 d0cff9b 增量开发。实验核心 c7e068a，复核数据与工作台 dd275c8。
-- 已完成最优性、独立指标审计、交期、冻结与续做、搜索历史、预算和统计修正。128 项测试通过，核心包覆盖率 92%。浏览器完成 11 页检查，12 个脚本和 5 本 Notebook 已执行。
-- 复核 5 份归档，共 678 次运行。命令与解释见 docs/experiments_report.md 和 docs/verification_report.md。旧归档仅供历史追溯。
-- 下一步按 ROADMAP.md 开展独立测试集验证、随机多事件仿真和教学材料持续校验。维护时避免把剩余子问题上界当成完整计划的证明。
-- 仓库地址仍为 https://github.com/Perhaps110/111 。项目、包名与工作台标识已更新，远端设置变更受集成权限限制。
+- 基于 Perhaps110/SmartSched-MFG 的 d0cff9b 增量开发。实验核心 c7e068a，复核数据与工作台 dd275c8。
+- 已完成最优性、独立指标审计、交期、冻结与续做、搜索历史、预算和统计修正。128 项测试通过，排除 Web 层和 CLI 入口后的核心包语句覆盖率为 92%。浏览器完成 11 页检查，12 个脚本和 5 本 Notebook 已执行。
+- 复核 5 份归档，共 678 次运行。命令与解释见 [docs/experiments_report.md](../experiments_report.md) 和 [docs/verification_report.md](../verification_report.md)。旧归档仅供历史追溯。
+- 下一步按 [ROADMAP.md](../../ROADMAP.md) 开展独立测试集验证、随机多事件仿真和教学材料持续校验。维护时避免把剩余子问题上界当成完整计划的证明。
+- 仓库地址为 https://github.com/Perhaps110/SmartSched-MFG 。项目、包名与工作台标识已更新，此前远端设置变更受集成权限限制。
 
 ---
 
@@ -18,7 +18,7 @@
 - Stage: published research-teaching edition
 - Version: `0.1.0`
 - Location: `/root/workspace/SmartSched`
-- Git: branch `main` is published at <https://github.com/Perhaps110/111>; the first SmartSched import commit is `f8a8380`, authored as `Perhaps110 <366919367+Perhaps110@users.noreply.github.com>`. The repository's original README is preserved as `README_ORIGINAL.md`.
+- Git: branch `main` is published at <https://github.com/Perhaps110/SmartSched-MFG>; the first SmartSched import commit is `f8a8380`, authored as `Perhaps110 <366919367+Perhaps110@users.noreply.github.com>`. The repository's original README is preserved as [`README_ORIGINAL.md`](README_ORIGINAL.md).
 - Public status: published; no stars, users, contributors or releases are claimed. The first GitHub Actions run completed with success on Python 3.11 and 3.12.
 
 ## What is complete
@@ -48,7 +48,7 @@
 - Three original cases; 15 public benchmarks with CC-BY-SA-4.0 license and manifest.
 - JSON/CSV/Excel I/O; reproducible random generator.
 - Actual experiment: 120 runs, 0 failures, 3 s budget, 3 seeds, 4 datasets, 10 algorithms; raw files in `reports/experiments/benchmark-report-20261215-203410/`.
-- Reports: `docs/experiments_report.md`, `docs/verification_report.md`.
+- Reports: [`docs/experiments_report.md`](../experiments_report.md), [`docs/verification_report.md`](../verification_report.md).
 - Note: experiment metadata has `git_commit: null` because the repo was not initialized at execution time. Do not fabricate a commit for it.
 
 ### Interface
@@ -65,7 +65,7 @@
 
 - 21 numbered teaching chapters, research notes, 12-week plan, verification and experiment reports under `docs/`.
 - 12 standalone learning scripts run successfully; 5 notebooks validated and executed with `nbclient` and kept with their real outputs.
-- `RESEARCH_ROADMAP.md`, `ARCHITECTURE.md`, `PLAN.md`, `TASKS.md`, `AGENTS.md`.
+- [`RESEARCH_ROADMAP.md`](../../RESEARCH_ROADMAP.md), [`ARCHITECTURE.md`](../../ARCHITECTURE.md), [`PLAN.md`](PLAN.md), [`TASKS.md`](TASKS.md), [`AGENTS.md`](../../AGENTS.md).
 - README/README_CN, LICENSE, NOTICE, CITATION, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, ROADMAP.
 - pyproject with console script, optional dev/notebooks dependencies, pytest/coverage config, Ruff rules.
 - CI workflow for Python 3.11/3.12 (not yet executed remotely).
@@ -119,7 +119,7 @@ and checked with Chromium. A local service may still be running on port 8501 for
 
 ## Rules for resuming
 
-- Read `AGENTS.md`, `TASKS.md`, `ARCHITECTURE.md` first.
+- Read [`AGENTS.md`](../../AGENTS.md), [`TASKS.md`](TASKS.md), [`ARCHITECTURE.md`](../../ARCHITECTURE.md) first.
 - Do not push new changes, rename the repository, buy services or change licenses without explicit approval.
 - Do not delete failing tests or change the validator to make a bad schedule pass.
 - Do not label heuristic results as optimal.

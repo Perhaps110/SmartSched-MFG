@@ -4,7 +4,7 @@
 
 ## 开始之前
 
-1. 阅读 [README_CN.md](README_CN.md)、[ARCHITECTURE.md](ARCHITECTURE.md) 和 [PROGRESS.md](PROGRESS.md)。
+1. 阅读 [README_CN.md](README_CN.md)、[ARCHITECTURE.md](ARCHITECTURE.md) 和 [PROGRESS.md](docs/project/PROGRESS.md)。
 2. 确认你的改动是否涉及数据许可、算法建模假设或 UI 能力声明。
 3. 如果新增算法，先说明它支持哪些硬约束；不支持时要有明确错误，不得静默忽略。
 
@@ -70,6 +70,10 @@ python -m smartsched solve --instance case1 --algorithm CP-SAT --time-limit 5
 - 算法说明中的公式、变量含义和指标口径必须与代码一致；
 - 数学公式使用 LaTeX，流程图可以使用 Mermaid；
 - 未实现的研究方向标注为“计划/理论”，不能写成已完成。
+
+## AI-assisted contributions / AI 辅助贡献
+
+允许使用 AI 辅助贡献。使用 AI 的提交者必须在提交说明或 PR 描述中披露所用工具，并对提交内容的正确性、可复现性和许可证合规性负责。不得提交未经验证的 AI 输出。
 
 ## 提交与 PR
 

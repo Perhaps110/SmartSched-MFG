@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT AND CC-BY-SA-4.0"
 license-files = ["LICENSE", "NOTICE", "datasets/benchmarks/LICENSE"]
-authors = [{ name = "SmartSched Contributors" }]
+authors = [{ name = "Perhaps110" }]
 keywords = [
   "job shop scheduling",
   "flexible job shop",
@@ -40,9 +40,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Perhaps110/111"
-Repository = "https://github.com/Perhaps110/111"
-Issues = "https://github.com/Perhaps110/111/issues"
+Homepage = "https://github.com/Perhaps110/SmartSched-MFG"
+Repository = "https://github.com/Perhaps110/SmartSched-MFG"
+Issues = "https://github.com/Perhaps110/SmartSched-MFG/issues"
 
 [project.optional-dependencies]
 dev = [

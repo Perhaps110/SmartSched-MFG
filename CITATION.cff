@@ -3,11 +3,11 @@ message: "If you use SmartSched in teaching or research, please cite the softwar
 title: "SmartSched MFG: Intelligent Manufacturing Scheduling and Optimization Platform"
 abstract: "An open-source, validated scheduling workbench for job-shop and flexible job-shop scheduling, with dispatch rules, CP-SAT, metaheuristics, experiments, and Chinese teaching materials."
 authors:
-  - name: "SmartSched Contributors"
+  - name: "Perhaps110"
 version: 0.2.0
 license: MIT
-repository-code: "https://github.com/Perhaps110/111"
-url: "https://github.com/Perhaps110/111"
+repository-code: "https://github.com/Perhaps110/SmartSched-MFG"
+url: "https://github.com/Perhaps110/SmartSched-MFG"
 keywords:
   - job shop scheduling
   - flexible job shop scheduling
@@ -19,7 +19,7 @@ preferred-citation:
   type: software
   title: "SmartSched MFG: Intelligent Manufacturing Scheduling and Optimization Platform"
   authors:
-    - name: "SmartSched Contributors"
+    - name: "Perhaps110"
   year: 2026
   version: 0.2.0
   license: MIT

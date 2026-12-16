@@ -62,4 +62,4 @@
 - [ ] New algorithm has seed/repeat tests and a feasible-solution validator check
 - [ ] No fabricated numbers in docs or screenshots
 - [ ] License/provenance updated for new data
-- [ ] `docs/verification_report.md` and screenshots refreshed if evidence changes
+- [ ] [`docs/verification_report.md`](../verification_report.md) and screenshots refreshed if evidence changes

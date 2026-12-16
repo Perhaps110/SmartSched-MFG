@@ -6,10 +6,10 @@ This repository is a local-first research/teaching project. Do not push to a rem
 
 ## Read first
 
-1. `PROGRESS.md` — current verified state and next steps.
-2. `TASKS.md` — completed/open work.
+1. [`PROGRESS.md`](docs/project/PROGRESS.md) — current verified state and next steps.
+2. [`TASKS.md`](docs/project/TASKS.md) — completed/open work.
 3. `ARCHITECTURE.md` — module boundaries and constraint semantics.
-4. `PLAN.md` — design decisions and phase history.
+4. [`PLAN.md`](docs/project/PLAN.md) — design decisions and phase history.
 5. `docs/research.md` — licenses, upstream projects and benchmark sources.
 
 ## Non-negotiable rules
@@ -79,7 +79,7 @@ NSGA-II is a special case: it does not subclass `BaseScheduler`, uses `objective
 
 - Do not delete failing tests to make a build pass.
 - After changing counts/core coverage, update `docs/verification_report.md` and `README*`.
-- The current verified local state is in `PROGRESS.md`.
+- The current verified local state is in [`PROGRESS.md`](docs/project/PROGRESS.md).
 - Browser screenshots must come from the running app; no mockups or third-party screenshots.
 
 ## Known limits
@@ -91,7 +91,7 @@ NSGA-II is a special case: it does not subclass `BaseScheduler`, uses `objective
 
 ## If context ends
 
-Record in `PROGRESS.md`:
+Record in [`PROGRESS.md`](docs/project/PROGRESS.md):
 
 - what was completed and verified;
 - exact commands and result files;

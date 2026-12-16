@@ -16,7 +16,7 @@ Build a high-quality open-source SmartSched platform that supports learning, res
 
 | Phase | Content | Status |
 |---|---|---|
-| 1 | Research, licensing, requirements | Done locally — `docs/research.md` |
+| 1 | Research, licensing, requirements | Done locally — [`docs/research.md`](../research.md) |
 | 2 | Data model, metrics, constraint semantics | Done |
 | 3 | Dispatch rules, encoding/decoding, independent validator | Done |
 | 4 | CP-SAT, GA, SA, TS | Done |

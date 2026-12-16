@@ -1,6 +1,6 @@
 # 0.2.0 正确性与验证
 
-Linux x86-64，Python 3.12.14。本地 128 项测试通过，Ruff 通过。[覆盖率原始输出](../reports/coverage.txt)包含未覆盖行。核心包语句覆盖率 92%，独立验证器 99%，动态调度 93%，GA 93%，SA 99%，CP-SAT 95%。沿用项目原配置，覆盖率排除 Web、CLI 和入口。覆盖率只能说明执行范围。
+Linux x86-64，Python 3.12.14。本地 128 项测试通过，Ruff 通过。[覆盖率原始输出](../reports/coverage.txt)包含未覆盖行。排除 Web 层和 CLI 入口后的核心包语句覆盖率为 92%，独立验证器 99%，动态调度 93%，GA 93%，SA 99%，CP-SAT 95%。沿用项目原配置，覆盖率排除 Web、CLI 和入口。覆盖率只能说明执行范围。
 
 ```bash
 python -m ruff check smartsched tests examples app.py

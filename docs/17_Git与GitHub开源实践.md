@@ -27,7 +27,7 @@
 | 项目 | 当前状态 | 依据/说明 |
 |---|---|---|
 | Git 元数据 | 本地 `main` 已提交并跟踪 `origin/main` | 首个 SmartSched 提交为 `f8a8380`；具有管理员 push 权限的公开仓库 |
-| 远端仓库 URL | <https://github.com/Perhaps110/111> | 已公开推送；仓库原有 README 保留为 `README_ORIGINAL.md` |
+| 远端仓库 URL | <https://github.com/Perhaps110/SmartSched-MFG> | 已公开推送；仓库原有 README 保留为 [`README_ORIGINAL.md`](project/README_ORIGINAL.md) |
 | star、fork、贡献者、贡献历史 | 没有可靠来源 | 不应写入 README、报告或简历 |
 | `README.md` / `README_CN.md` | 已存在 | 内容包含真实运行截图和限制说明 |
 | `LICENSE` | 已存在 | 代码为 MIT；基准数据另有 `datasets/benchmarks/LICENSE`（CC-BY-SA-4.0） |
@@ -253,7 +253,7 @@ Release Notes 应来自真实提交，而不是模板中的空话。
 
 仓库已有 `.github/workflows/ci.yml`。CI 的价值是：每次 push 或 PR 都在干净环境确认“能安装、能跑示例、能通过测试”。
 
-实际工作流在 Python 3.11 与 3.12 两个版本上执行：
+实际工作流在 Python 3.10、3.11 和 3.12 三个版本上执行：
 
 1. `python -m pip install -e ".[dev]"`；
 2. CLI 与两个短示例的冒烟检查；
@@ -328,7 +328,7 @@ authors:
     given-names: "待项目作者确认"
 version: "0.1.0"
 license: MIT
-repository-code: "https://github.com/Perhaps110/111"
+repository-code: "https://github.com/Perhaps110/SmartSched-MFG"
 ```
 
 占位符必须在发布前替换；如果暂时无法确认，就不要提交一个看似完整但含虚构作者的 `CITATION.cff`。可以在 README 中说明“引用信息待发布时补充”。

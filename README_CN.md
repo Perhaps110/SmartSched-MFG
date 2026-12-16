@@ -1,5 +1,7 @@
 # SmartSched MFG
 
+SmartSched MFG 是用于 JSSP 和 FJSP 教学与可复现实验的平台，不是生产级求解器，也不是制造执行系统（MES）。
+
 **智能制造生产调度与优化平台**  
 *Intelligent Manufacturing Scheduling & Optimization Platform*
 
@@ -8,9 +10,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-0f5e56.svg)](LICENSE)
 [![Benchmark data: CC-BY-SA-4.0](https://img.shields.io/badge/Data-CC--BY--SA--4.0-c27a3a.svg)](datasets/benchmarks/README.md)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-17211f.svg)](pyproject.toml)
-[![CI](https://github.com/Perhaps110/111/actions/workflows/ci.yml/badge.svg)](https://github.com/Perhaps110/111/actions/workflows/ci.yml)
+[![CI](https://github.com/Perhaps110/SmartSched-MFG/actions/workflows/ci.yml/badge.svg)](https://github.com/Perhaps110/SmartSched-MFG/actions/workflows/ci.yml)
 
-**仓库：** <https://github.com/Perhaps110/111>
+**仓库：** <https://github.com/Perhaps110/SmartSched-MFG>
 
 <img src="assets/cover.png" alt="SmartSched MFG" width="100%">
 
@@ -23,6 +25,7 @@ SmartSched MFG 提供独立 Python 算法库、中文工作台和可逐条核验
 ## 目录
 
 - [项目解决什么问题](#项目解决什么问题)
+- [项目由来与 AI 协作](#项目由来与-ai-协作)
 - [核心特性](#核心特性)
 - [实际运行截图](#实际运行截图)
 - [算法支持矩阵](#算法支持矩阵)
@@ -56,6 +59,12 @@ SmartSched MFG 提供独立 Python 算法库、中文工作台和可逐条核验
 - 设备起始可用时间、计划停机/维修窗口；
 - 顺序相关换型时间；
 - 订单插入与设备故障下的滚动重调度（即时停机续做或维修顺延）。
+
+## 项目由来与 AI 协作
+
+Perhaps110 是本项目的唯一负责人，主导设计与验证，并对项目内容、决策和发布负责。Perhaps110 使用 DeepSeek、Gemini 和 Codex 辅助编码、编写文档、测试和整理实验结果。
+
+Git 历史中有 3 个提交的作者字段显示为 `Codex <codex@localhost>`。这是工具运行时生成的提交元数据，不代表另有项目作者或维护者。
 
 ## 核心特性
 
@@ -158,22 +167,36 @@ tests/                    pytest 测试
 
 - Python **3.10+**（验证环境为 3.12）；
 - 推荐在虚拟环境中运行；
-- 只有下载依赖时需要网络。
+- 克隆仓库需要 Git。克隆和安装依赖时需要网络，安装后可离线运行。
 
 ### 1) 进入仓库根目录
 
 ```bash
-git clone https://github.com/Perhaps110/111.git SmartSched-MFG
+git clone https://github.com/Perhaps110/SmartSched-MFG.git SmartSched-MFG
 cd SmartSched-MFG
 ```
 
-仓库实际地址为 <https://github.com/Perhaps110/111>；克隆到 `SmartSched-MFG` 目录。
+仓库实际地址为 <https://github.com/Perhaps110/SmartSched-MFG>；克隆到 `SmartSched-MFG` 目录。
 
 ### 2) 安装
 
+**Linux / macOS**
+
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+**Windows PowerShell**
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+激活虚拟环境后，两个系统使用相同的命令安装项目和开发依赖。
+
+```bash
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
@@ -201,7 +224,9 @@ smartsched solve --instance ft06 --algorithm CP-SAT --time-limit 10
 smartsched experiment --config configs/experiment_smoke.json --output reports/experiments
 ```
 
-### Windows 一键启动
+### 一键启动
+
+Windows：
 
 双击仓库根目录的 [`start_windows.bat`](start_windows.bat)。脚本创建/激活 `.venv`、执行 editable 安装并启动 Streamlit。
 
@@ -332,7 +357,7 @@ $$
 
 选择 MIT 的原因：算法和教学代码希望被广泛学习、修改和复用；MIT 简单、与当前依赖兼容。基准数据沿用上游 CC-BY-SA-4.0，不能重新标成 MIT；两者在文件级明确区分。
 
-本仓库原有的 README 原文保留在 [`README_ORIGINAL.md`](README_ORIGINAL.md)。
+本仓库原有的 README 原文保留在 [`README_ORIGINAL.md`](docs/project/README_ORIGINAL.md)。
 
 ## 参考文献
 

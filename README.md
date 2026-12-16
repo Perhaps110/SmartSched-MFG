@@ -1,5 +1,7 @@
 # SmartSched MFG
 
+SmartSched MFG is a platform for teaching JSSP and FJSP and running reproducible experiments, not a production-grade solver or a manufacturing execution system (MES).
+
 **Intelligent Manufacturing Scheduling & Optimization Platform**  
 *A validated, reproducible, teachable workbench for production scheduling*
 
@@ -8,9 +10,9 @@ English | [中文](README_CN.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0f5e56.svg)](LICENSE)
 [![Benchmark data: CC-BY-SA-4.0](https://img.shields.io/badge/Data-CC--BY--SA--4.0-c27a3a.svg)](datasets/benchmarks/README.md)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-17211f.svg)](pyproject.toml)
-[![CI](https://github.com/Perhaps110/111/actions/workflows/ci.yml/badge.svg)](https://github.com/Perhaps110/111/actions/workflows/ci.yml)
+[![CI](https://github.com/Perhaps110/SmartSched-MFG/actions/workflows/ci.yml/badge.svg)](https://github.com/Perhaps110/SmartSched-MFG/actions/workflows/ci.yml)
 
-**Repository:** <https://github.com/Perhaps110/111>
+**Repository:** <https://github.com/Perhaps110/SmartSched-MFG>
 
 <img src="assets/cover.png" alt="SmartSched MFG" width="100%">
 
@@ -28,6 +30,12 @@ SmartSched MFG combines a Python library, a Chinese Streamlit workbench and audi
 4. **Learn industrial engineering**: processing, waiting, flow, completion and tardiness are distinguished, as are utilisation, load balance and OEE.
 
 **Implemented problem features:** JSSP/FJSP; precedence and machine capability constraints; release times, due dates and priorities; machine availability and planned/breakdown downtime; sequence-dependent changeover gaps; and rolling rescheduling after a breakdown and an urgent order.
+
+## Project origin and AI collaboration
+
+Perhaps110 is the sole project lead, directs design and validation, and is responsible for project content, decisions and releases. Perhaps110 used DeepSeek, Gemini and Codex to assist with coding, documentation, testing and organising experimental results.
+
+Three Git commits list `Codex <codex@localhost>` as the author. This is tool-generated commit metadata and does not identify another project author or maintainer.
 
 ## Core features
 
@@ -110,13 +118,32 @@ smartsched/
 
 ## Quick start
 
-Requirements: Python **3.10+** (verified on 3.12), a virtual environment recommended, and network access only for dependency installation.
+Requirements: Python **3.10+** (verified on 3.12) and Git. A virtual environment is recommended. Cloning and installing dependencies require network access. The app runs offline.
 
 ```bash
-git clone https://github.com/Perhaps110/111.git SmartSched-MFG
+git clone https://github.com/Perhaps110/SmartSched-MFG.git SmartSched-MFG
 cd SmartSched-MFG
-python -m venv .venv
-source .venv/bin/activate       # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+```
+
+Create and activate a virtual environment for your system.
+
+**Linux / macOS**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+**Windows PowerShell**
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+On either system, install the project with its development dependencies and run the tests.
+
+```bash
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 python -m pytest -q
@@ -249,7 +276,7 @@ See [`ROADMAP.md`](ROADMAP.md) for the engineering plan and [`RESEARCH_ROADMAP.m
 
 Code: **MIT**. Benchmark data: **CC-BY-SA-4.0**; see [NOTICE](NOTICE) and [datasets/benchmarks/README.md](datasets/benchmarks/README.md). The data files are not relicensed as MIT.
 
-The repository's original README is preserved at [README_ORIGINAL.md](README_ORIGINAL.md).
+The repository's original README is preserved at [README_ORIGINAL.md](docs/project/README_ORIGINAL.md).
 
 ## References
 
