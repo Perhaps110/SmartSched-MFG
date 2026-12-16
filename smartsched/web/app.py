@@ -30,7 +30,7 @@ def main() -> None:
     ]
     icon = next((path for path in icon_candidates if path.exists()), None)
     st.set_page_config(
-        page_title="SmartSched · 生产调度控制台",
+        page_title="SmartSched MFG · 生产调度工作台",
         page_icon=str(icon) if icon else "▦",
         layout="wide",
         initial_sidebar_state="expanded",
@@ -56,7 +56,7 @@ def main() -> None:
             sidebar_instance.num_machines,
             sidebar_instance.num_operations,
         )
-        st.markdown('<div class="ss-side-label">导航 / Navigate</div>', unsafe_allow_html=True)
+        st.markdown('<div class="ss-side-label">工作台   /   WORKSPACE</div>', unsafe_allow_html=True)
         st.radio(
             "导航",
             options=NAVIGATION,
@@ -65,9 +65,8 @@ def main() -> None:
         )
         st.markdown(
             f"""
-            <div class="ss-side-instance">
-              <span>本地优先 · 不调用付费 API</span><br>
-              <span>算法核心与界面解耦</span><br>
+            <div class="ss-footer">
+              <span>本地会话　/　LOCAL</span><br>
               <span>v{__version__} · MIT Code / CC-BY-SA Data</span>
             </div>
             """,

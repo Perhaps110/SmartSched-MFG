@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 from ..metrics import compute_metrics
 from ..models import Constraint, Instance, Objective
 from ..results import HistoryPoint, SolveResult
-from .base import BaseScheduler
+from .base import BaseScheduler, check_objective
 from .encoding import DISPATCH_RULES, decode, dispatch_encoding
 
 RULE_LABELS = {
@@ -49,6 +49,7 @@ class DispatchRuleScheduler(BaseScheduler):
         **parameters: Any,
     ) -> SolveResult:
         self.assert_supported(instance)
+        check_objective(instance, objective, rule=self.rule)
         started = time.perf_counter()
         encoding = dispatch_encoding(instance, self.rule)
         schedule = decode(instance, encoding)

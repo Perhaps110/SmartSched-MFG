@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -19,8 +22,9 @@ import pandas as pd
 
 from .benchmark import available_benchmarks, benchmark_entry, load_benchmark
 from .cases import get_case
+from .dataio import instance_from_dict
 from .exceptions import DataFormatError, ScheduleValidationError
-from .models import Instance, Objective
+from .models import Instance, Objective, Schedule, ScheduleEntry
 from .scheduling.registry import ALGORITHM_SPECS, create_algorithm
 from .validator import validate_result
 
@@ -43,6 +47,16 @@ def _package_version(package: str) -> str | None:
         return None
 
 
+def _digest(data: Any) -> str:
+    # Candidate insertion order breaks ties, so preserve dictionary order.
+    serialized = json.dumps(data, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(serialized.encode()).hexdigest()
+
+
+def _instances(datasets: Sequence[str], custom: Mapping[str, Instance]) -> dict[str, Instance]:
+    return {name: custom[name] if name in custom else resolve_dataset(name) for name in datasets}
+
+
 def collect_environment() -> dict[str, Any]:
     project_root = Path(__file__).resolve().parent.parent
     try:
@@ -53,20 +67,55 @@ def collect_environment() -> dict[str, Any]:
             text=True,
             timeout=5,
         ).strip()
-    except Exception:
-        commit = None
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain", "--", "smartsched"],
+                cwd=project_root,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=5,
+            ).strip()
+        )
+    except (OSError, subprocess.SubprocessError):
+        commit = dirty = None
+    code = Path(__file__).parent
+    sources = {
+        path.relative_to(code).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(code.rglob("*.py"))
+        if "web" not in path.relative_to(code).parts
+    }
+    cpu = platform.processor()
+    memory = None
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                cpu = line.split(":", 1)[1].strip()
+                break
+        memory = Path("/proc/meminfo").read_text().splitlines()[0].split(":")[-1].strip()
+    except (OSError, IndexError):
+        pass
+    limits = {}
+    for name in ("cpu.max", "memory.max"):
+        try:
+            limits[name] = (Path("/sys/fs/cgroup") / name).read_text().strip()
+        except OSError:
+            pass
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "platform": platform.platform(),
         "machine": platform.machine(),
-        "processor": platform.processor(),
+        "processor": cpu,
+        "host_memory": memory,
+        "cgroup_limits": limits,
         "cpu_count": os.cpu_count(),
         "python": sys.version,
         "packages": {
             name: _package_version(name)
-            for name in ("numpy", "pandas", "ortools", "plotly", "streamlit", "openpyxl")
+            for name in ("numpy", "pandas", "ortools", "plotly", "streamlit", "openpyxl", "scipy")
         },
         "git_commit": commit,
+        "package_dirty": dirty,
+        "core_sha256": _digest(sources),
         "note": "CPU 型号、内存和实际负载由运行者环境决定；性能数据不能脱离硬件比较。",
     }
 
@@ -77,6 +126,7 @@ class ExperimentOutput:
     summary: pd.DataFrame
     metadata: dict[str, Any]
     config: dict[str, Any]
+    records: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _spawn_params(
@@ -99,9 +149,7 @@ def _spawn_params(
     return params
 
 
-def _known_reference(
-    instance: Instance, objective: Objective
-) -> tuple[float, str] | None:
+def _known_reference(instance: Instance, objective: Objective) -> tuple[float, str] | None:
     if objective != Objective.MAKESPAN:
         return None
     metadata = dict(instance.metadata)
@@ -110,9 +158,11 @@ def _known_reference(
             entry = benchmark_entry(str(metadata["benchmark"]))
         except KeyError:
             return None
+        if instance != load_benchmark(entry["name"]):
+            return None  # 编辑过的实例不得沿用原基准的最优值。
         return float(entry["best_known_makespan"]), str(entry["reference_type"])
     known = metadata.get("known_optimum")
-    if isinstance(known, Mapping) and known.get("makespan") is not None:
+    if isinstance(known, Mapping) and instance == get_case("case1"):
         return float(known["makespan"]), "known_optimum"
     return None
 
@@ -126,6 +176,7 @@ def run_experiment(
     seeds: Sequence[int] = (0, 1, 2),
     parameters: Mapping[str, Mapping[str, Any]] | None = None,
     validate: bool = True,
+    max_evaluations: int | None = None,
     progress: ProgressCallback | None = None,
     config: Mapping[str, Any] | None = None,
     instance_objects: Mapping[str, Instance] | None = None,
@@ -137,7 +188,11 @@ def run_experiment(
         raise ValueError("至少选择一个算法。")
     if not seeds:
         raise ValueError("至少选择一个随机种子。")
-    if time_limit <= 0:
+    if any(len(set(values)) != len(values) for values in (datasets, algorithms, seeds)):
+        raise ValueError("数据集名称、算法名和随机种子各自不可重复。")
+    if type(validate) is not bool:
+        raise ValueError("validate 应为布尔值。")
+    if not math.isfinite(time_limit) or time_limit <= 0:
         raise ValueError("time_limit 必须为正数。")
     for name in algorithms:
         if name == "NSGA-II" or name not in ALGORITHM_SPECS:
@@ -147,15 +202,31 @@ def run_experiment(
         if name == "BruteForce":
             raise ValueError("BruteForce 仅用于小规模验证，不进入公平性能对比。")
 
-    parameter_map = {key: dict(value) for key, value in (parameters or {}).items()}
-    instances = {
-        name: (
-            instance_objects[name]
-            if instance_objects is not None and name in instance_objects
-            else resolve_dataset(name)
-        )
-        for name in datasets
+    parameter_map = {key: _spawn_params(key, parameters or {}, config or {}) for key in algorithms}
+    if any("max_evaluations" in params for params in parameter_map.values()):
+        raise ValueError("请通过顶层 max_evaluations 指定统一的评价预算。")
+    if max_evaluations is not None:
+        if type(max_evaluations) is not int or max_evaluations < 1:
+            raise ValueError("max_evaluations 必须为正整数。")
+        if set(algorithms) - {"GA", "SA", "TS", "Hybrid GA+TS"}:
+            raise ValueError("固定评价次数仅支持 GA、SA、TS、Hybrid GA+TS。")
+    instances = _instances(datasets, instance_objects or {})
+    instance_hashes = {name: _digest(p.to_dict()) for name, p in instances.items()}
+    saved_config = {
+        "datasets": list(datasets),
+        "algorithms": list(algorithms),
+        "objective": objective.value,
+        "time_limit": time_limit,
+        "max_evaluations": max_evaluations,
+        "seeds": list(seeds),
+        "parameters": parameter_map,
+        "validate": validate,
+        "input_sha256": instance_hashes,
+        "custom_instances": {k: p.to_dict() for k, p in (instance_objects or {}).items() if k in instances},
     }
+    if config and config.get("input_sha256") is not None and config["input_sha256"] != instance_hashes:
+        raise DataFormatError("实例内容已经改变，不能使用旧实验配置复现结果。")
+    details = []
     total = len(datasets) * len(algorithms) * len(seeds)
     completed = 0
     records: list[dict[str, Any]] = []
@@ -169,6 +240,10 @@ def run_experiment(
             "datasets": list(datasets),
             "parameter_overrides": parameter_map,
             "validation_enabled": validate,
+            "config_sha256": _digest(saved_config),
+            "input_sha256": instance_hashes,
+            "budget": "evaluations" if max_evaluations is not None else "time",
+            "max_evaluations": max_evaluations,
         }
     )
     started_all = time.perf_counter()
@@ -183,7 +258,9 @@ def run_experiment(
                     )
                 spec = ALGORITHM_SPECS[algorithm_name]
                 scheduler = create_algorithm(algorithm_name)
-                params = _spawn_params(algorithm_name, parameter_map, config or {})
+                params = dict(parameter_map[algorithm_name])
+                if max_evaluations is not None:
+                    params["max_evaluations"] = max_evaluations
                 run_started = time.perf_counter()
                 record: dict[str, Any] = {
                     "dataset": dataset_name,
@@ -193,7 +270,16 @@ def run_experiment(
                     "seed": seed,
                     "time_limit_seconds": time_limit,
                     "run_index": len(records) + 1,
+                    "validation_status": "not_run",
+                    "validation_ok": None,
+                    "budget": metadata["budget"],
+                    "max_evaluations": max_evaluations,
+                    "budget_reached": None,
+                    "evaluations": None,
+                    "stop_reason": None,
+                    "relative_gap": None,
                 }
+                detail: dict[str, Any] = {}
                 try:
                     result = scheduler.solve(
                         instance,
@@ -217,24 +303,41 @@ def run_experiment(
                             "wall_seconds": time.perf_counter() - run_started,
                             "best_bound": result.solver_metadata.get("best_bound"),
                             "solver_status": result.solver_metadata.get("status"),
+                            "relative_gap": result.solver_metadata.get("relative_gap"),
+                            "evaluations": result.solver_metadata.get("evaluations"),
+                            "stop_reason": result.solver_metadata.get("stop_reason"),
+                            "due_job_count": result.metrics.due_job_count,
                         }
                     )
+                    detail.update(
+                        parameters=dict(result.parameters),
+                        solver_metadata=dict(result.solver_metadata),
+                        history=[asdict(point) for point in result.history],
+                        schedule=[asdict(entry) for entry in result.schedule.entries],
+                        metrics=result.metrics.audit_values(),
+                    )
+                    if not math.isfinite(result.objective_value):
+                        raise ValueError("目标值非有限数。")
                     if validate:
+                        record.update(validation_status="failed", validation_ok=False)
                         report = validate_result(
                             instance,
                             result.schedule,
                             objective=objective,
                             claimed_value=result.objective_value,
-                            metrics_summary=result.metrics.summary(),
+                            metrics_summary=detail["metrics"],
                         )
                         if not report.is_feasible:
                             raise ScheduleValidationError(
-                                "; ".join(
-                                    f"[{issue.code}] {issue.message}"
-                                    for issue in report.issues[:5]
-                                )
+                                "; ".join(f"[{issue.code}] {issue.message}" for issue in report.issues[:5])
                             )
-                    record["validation_ok"] = True
+                        record.update(validation_status="passed", validation_ok=True)
+                    if max_evaluations is not None:
+                        record["budget_reached"] = record["evaluations"] == max_evaluations
+                        if not record["budget_reached"]:
+                            raise ValueError(
+                                f"实际评价 {record['evaluations']} 次，未按预算 {max_evaluations} 次完成。"
+                            )
                     record["validation_message"] = ""
                 except Exception as exc:  # recorded, never silently dropped
                     record.update(
@@ -252,11 +355,25 @@ def run_experiment(
                             "wall_seconds": time.perf_counter() - run_started,
                             "best_bound": None,
                             "solver_status": None,
-                            "validation_ok": False,
                             "validation_message": f"{type(exc).__name__}: {exc}",
                         }
                     )
                 records.append(record)
+                detail.update(
+                    {
+                        key: record[key]
+                        for key in (
+                            "run_index",
+                            "dataset",
+                            "algorithm",
+                            "seed",
+                            "status",
+                            "validation_status",
+                            "validation_message",
+                        )
+                    }
+                )
+                details.append(detail)
                 completed += 1
                 if progress is not None:
                     progress(completed, total, f"完成 {dataset_name} / {algorithm_name}")
@@ -267,20 +384,8 @@ def run_experiment(
     metadata["total_wall_seconds"] = time.perf_counter() - started_all
     metadata["completed_runs"] = len(records)
     metadata["error_runs"] = int((runs["status"] == "error").sum())
-    return ExperimentOutput(
-        runs=runs,
-        summary=summary,
-        metadata=metadata,
-        config={
-            "datasets": list(datasets),
-            "algorithms": list(algorithms),
-            "objective": objective.value,
-            "time_limit": time_limit,
-            "seeds": list(seeds),
-            "parameters": parameter_map,
-            "validate": validate,
-        },
-    )
+    metadata["verified_runs"] = sum(row["validation_status"] == "passed" for row in records)
+    return ExperimentOutput(runs, summary, metadata, saved_config, details)
 
 
 def _add_reference_columns(
@@ -296,9 +401,7 @@ def _add_reference_columns(
         known = _known_reference(instance, objective)
         if known is not None:
             references[(dataset_name, "known")] = known
-        valid = runs[
-            (runs["dataset"] == dataset_name) & (runs["status"] != "error")
-        ]
+        valid = runs[_validated(runs) & (runs["dataset"] == dataset_name)]
         if valid.empty:
             references[(dataset_name, "best_found")] = (np.nan, "best_found_in_experiment")
         else:
@@ -315,9 +418,7 @@ def _add_reference_columns(
         if known is not None:
             value, kind = known
         else:
-            value, kind = references.get(
-                (dataset_name, "best_found"), (np.nan, "best_found_in_experiment")
-            )
+            value, kind = references.get((dataset_name, "best_found"), (np.nan, "best_found_in_experiment"))
         reference_values.append(float(value) if pd.notna(value) else np.nan)
         reference_types.append(kind)
     runs["reference_value"] = reference_values
@@ -330,15 +431,25 @@ def _add_reference_columns(
     return runs
 
 
+def _validated(runs: pd.DataFrame) -> pd.Series:
+    feasible = runs["status"].isin(["feasible", "optimal"])
+    if "validation_status" in runs:
+        return feasible & runs["validation_status"].eq("passed")
+    if "validation_ok" in runs:
+        return feasible & runs["validation_ok"].eq(True)
+    return feasible  # Historical tables with no validation fields.
+
+
 def summarize_runs(runs: pd.DataFrame) -> pd.DataFrame:
     """Aggregate raw runs by dataset/algorithm using real observed results."""
     if runs.empty:
         return pd.DataFrame()
+    for column in ("objective", "time_limit_seconds", "budget", "max_evaluations"):
+        if column in runs and runs[column].nunique(dropna=False) > 1:
+            raise ValueError(f"混合不同 {column} 的记录，请先按实验协议分组。")
     rows: list[dict[str, Any]] = []
-    for (dataset, algorithm), group in runs.groupby(
-        ["dataset", "algorithm"], sort=False
-    ):
-        valid = group[group["status"] != "error"]
+    for (dataset, algorithm), group in runs.groupby(["dataset", "algorithm"], sort=False):
+        valid = group[_validated(group)]
         errors = group[group["status"] == "error"]
         if valid.empty:
             rows.append(
@@ -352,8 +463,8 @@ def summarize_runs(runs: pd.DataFrame) -> pd.DataFrame:
                     "worst": np.nan,
                     "mean": np.nan,
                     "std": np.nan,
-                    "mean_runtime_seconds": group["runtime_seconds"].mean(),
-                    "std_runtime_seconds": 0.0,
+                    "mean_runtime_seconds": np.nan,
+                    "std_runtime_seconds": np.nan,
                     "reference_value": np.nan,
                     "reference_type": "unavailable",
                     "relative_deviation_best_percent": np.nan,
@@ -361,12 +472,8 @@ def summarize_runs(runs: pd.DataFrame) -> pd.DataFrame:
                 }
             )
             continue
-        std = float(valid["objective_value"].std(ddof=1)) if len(valid) > 1 else 0.0
-        std_runtime = (
-            float(valid["runtime_seconds"].std(ddof=1))
-            if len(valid) > 1
-            else 0.0
-        )
+        std = float(valid["objective_value"].std(ddof=1)) if len(valid) > 1 else np.nan
+        std_runtime = float(valid["runtime_seconds"].std(ddof=1)) if len(valid) > 1 else np.nan
         reference = valid["reference_value"].iloc[0]
         reference_type = valid["reference_type"].iloc[0]
         best = float(valid["objective_value"].min())
@@ -386,14 +493,10 @@ def summarize_runs(runs: pd.DataFrame) -> pd.DataFrame:
                 "std_runtime_seconds": std_runtime,
                 "reference_value": float(reference),
                 "reference_type": reference_type,
-                "relative_deviation_best_percent": float(
-                    (best - reference) / reference * 100.0
-                )
+                "relative_deviation_best_percent": float((best - reference) / reference * 100.0)
                 if pd.notna(reference) and reference
                 else np.nan,
-                "relative_deviation_mean_percent": float(
-                    (mean - reference) / reference * 100.0
-                )
+                "relative_deviation_mean_percent": float((mean - reference) / reference * 100.0)
                 if pd.notna(reference) and reference
                 else np.nan,
             }
@@ -418,21 +521,34 @@ def summarize_runs(runs: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=columns)
 
 
+def _file_digest(path: Path) -> str:
+    content = path.read_bytes()
+    if path.suffix == ".csv":  # Git 或 Windows 可能转换行尾
+        content = content.replace(b"\r\n", b"\n")
+    return hashlib.sha256(content).hexdigest()
+
+
 def save_experiment(
     output: ExperimentOutput,
     directory: str | Path,
     *,
     name: str | None = None,
 ) -> Path:
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    if name and any(c in name for c in "/\\:"):
+        raise ValueError("实验名不能包含路径分隔符。")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder = Path(directory) / f"{name or 'experiment'}-{stamp}"
-    folder.mkdir(parents=True, exist_ok=True)
-    output.runs.to_csv(folder / "runs.csv", index=False, encoding="utf-8-sig")
-    output.summary.to_csv(
-        folder / "summary.csv", index=False, encoding="utf-8-sig"
-    )
+    folder.mkdir(parents=True, exist_ok=False)
+    output.runs.to_csv(folder / "runs.csv", index=False, encoding="utf-8-sig", lineterminator="\n")
+    output.summary.to_csv(folder / "summary.csv", index=False, encoding="utf-8-sig", lineterminator="\n")
+    with gzip.open(folder / "records.jsonl.gz", "wt", encoding="utf-8") as stream:
+        for detail in output.records:
+            stream.write(json.dumps(detail, ensure_ascii=False, allow_nan=False) + "\n")
+    checksums = {
+        name: _file_digest(folder / name) for name in ("records.jsonl.gz", "runs.csv", "summary.csv")
+    }
     (folder / "metadata.json").write_text(
-        json.dumps(output.metadata, ensure_ascii=False, indent=2, default=str),
+        json.dumps({**output.metadata, "file_sha256": checksums}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     (folder / "config.json").write_text(
@@ -461,7 +577,57 @@ def run_config(
         time_limit=float(config.get("time_limit", 5.0)),
         seeds=tuple(int(seed) for seed in config.get("seeds", [0, 1, 2])),
         parameters=config.get("parameters", {}),
-        validate=bool(config.get("validate", True)),
+        validate=config.get("validate", True),
+        max_evaluations=config.get("max_evaluations"),
+        instance_objects={k: instance_from_dict(v) for k, v in config.get("custom_instances", {}).items()},
         progress=progress,
         config=config,
     )
+
+
+def verify_archive(directory: str | Path) -> int:
+    """校验归档完整性，独立复核每份有效排程并重建汇总表。返回有效排程数。"""
+    folder = Path(directory)
+    config = load_config(folder / "config.json")
+    metadata = load_config(folder / "metadata.json")
+    if _digest(config) != metadata["config_sha256"]:
+        raise DataFormatError("配置摘要不匹配。")
+    for name in ("records.jsonl.gz", "runs.csv", "summary.csv"):
+        if _file_digest(folder / name) != metadata["file_sha256"][name]:
+            raise DataFormatError(f"{name} 与归档摘要不匹配。")
+
+    datasets = _instances(
+        config["datasets"],
+        {name: instance_from_dict(data) for name, data in config["custom_instances"].items()},
+    )
+    for name, instance in datasets.items():
+        if _digest(instance.to_dict()) != config["input_sha256"][name]:
+            raise DataFormatError(f"{name} 的数据与实验输入不一致。")
+    runs = pd.read_csv(folder / "runs.csv", dtype={"dataset": str}, keep_default_na=False, na_values=[""])
+    expected_count = len(datasets) * len(config["algorithms"]) * len(config["seeds"])
+    if len(runs) != expected_count:
+        raise DataFormatError("运行数量和配置不一致。")
+    objective = Objective(config["objective"])
+    count = 0
+    with gzip.open(folder / "records.jsonl.gz", "rt", encoding="utf-8") as stream:
+        for row, line in zip(runs.to_dict("records"), stream, strict=True):
+            detail = json.loads(line)
+            if any(row[k] != detail[k] for k in ("run_index", "dataset", "algorithm", "seed", "status")):
+                raise DataFormatError("排程与 CSV 原始记录不匹配。")
+            if row["status"] == "error" or detail["validation_status"] != "passed":
+                continue
+            schedule = Schedule(tuple(ScheduleEntry(**entry) for entry in detail["schedule"]))
+            report = validate_result(
+                datasets[row["dataset"]],
+                schedule,
+                objective=objective,
+                claimed_value=row["objective_value"],
+                metrics_summary=detail["metrics"],
+            )
+            report.raise_for_errors()
+            count += 1
+    expected = pd.read_csv(
+        folder / "summary.csv", dtype={"dataset": str}, keep_default_na=False, na_values=[""]
+    )
+    pd.testing.assert_frame_equal(summarize_runs(runs), expected, check_dtype=False, rtol=1e-9, atol=1e-10)
+    return count

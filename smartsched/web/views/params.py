@@ -9,7 +9,7 @@ from ...models import Constraint, Objective
 from ...scheduling.base import capability_label
 from ...scheduling.registry import ALGORITHM_SPECS
 from ..components import callout, page_header, section_label
-from ..state import current_instance, get_config
+from ..state import current_instance, get_config, navigate, objective_options
 
 ALGORITHM_ORDER = [
     "FCFS",
@@ -54,7 +54,7 @@ PARAM_SPECS: dict[str, dict[str, tuple]] = {
     },
     "CP-SAT": {
         "use_hint": (bool, True, None, None, None, "使用最优规则初始提示", "提示只影响搜索，不限制最优解。"),
-        "num_search_workers": (int, 1, 1, 16, 1, "并行搜索线程数", "1 为严格确定性；大于 1 可启用多核并行加速。"),
+        "num_search_workers": (int, 1, 1, 16, 1, "并行搜索线程数", "1 为单线程；大于 1 可启用多核并行加速。"),
         "relative_gap_limit": (float, 0.0, 0.0, 0.5, 0.01, "允许的最优性差距", "0 表示要求证明最优；大于 0 可在达到差距时提前停止。"),
     },
     "NSGA-II": {
@@ -127,58 +127,27 @@ def render() -> None:
         "ui_seed": config["seed"],
     }.items():
         st.session_state.setdefault(key, value)
+    options = objective_options(instance.due_dates_present)
     page_header(
         "Schedule setup",
         "调度参数",
-        "所有算法共享同一套目标与预算定义；算法能力矩阵会在求解前强制检查，"
-        "不具备某项约束能力的算法不会被允许忽略约束。",
-        chips=[
-            (f"目标：{Objective(config['objective_value']).label_zh}", ""),
-            (f"预算：{config['time_limit']:.1f} s", ""),
-            (f"seed：{config['seed']}", ""),
-        ],
+        "选择求解策略和目标，再按问题规模分配搜索预算。参数保留在当前会话中。",
     )
-    callout(
-        "启发式算法返回 <b>feasible</b> 只表示可行；只有 CP-SAT 在证明上下界相等后才返回 "
-        "<b>optimal</b>。调度规则不提供最优性证明。",
-        title="状态口径：",
-    )
-
-    section_label("01", "算法能力矩阵", "✓ 表示算法显式支持该约束")
-    constraints = list(Constraint)
-    matrix_rows = []
-    for name in ALGORITHM_ORDER:
-        spec = ALGORITHM_SPECS[name]
-        row = {
-            "算法": name,
-            "类别": spec.category,
-        }
-        for constraint in constraints:
-            row[capability_label(constraint)] = (
-                "✓" if constraint in spec.capabilities else "—"
-            )
-        row["确定性"] = "是" if spec.deterministic else "否"
-        matrix_rows.append(row)
-    st.dataframe(
-        pd.DataFrame(matrix_rows),
-        width="stretch",
-        hide_index=True,
-        height=430,
-    )
-
-    section_label("02", "当前算法与预算")
+    if not instance.due_dates_present:
+        st.info("部分或全部订单缺少交期，已禁用 EDD、总拖期和加权总拖期。")
+    section_label("01", "求解方案", "目标和预算")
     c1, c2, c3 = st.columns([1.35, 1, 0.8])
     with c1:
         algorithm = st.selectbox(
             "算法",
-            options=ALGORITHM_ORDER,
+            options=[a for a in ALGORITHM_ORDER if a != "EDD" or instance.due_dates_present],
             key="ui_algorithm",
             format_func=lambda name: f"{name} · {ALGORITHM_SPECS[name].label_zh}",
         )
     with c2:
         objective_value = st.selectbox(
             "优化目标",
-            options=[item.value for item in Objective],
+            options=options,
             key="ui_objective_value",
             format_func=lambda value: f"{Objective(value).label_zh}",
         )
@@ -205,11 +174,7 @@ def render() -> None:
         )
     with c5:
         if algorithm == "NSGA-II":
-            options = [
-                item.value
-                for item in Objective
-                if item.value != objective_value
-            ]
+            options = [o for o in options if o != objective_value]
             if st.session_state.get("ui_secondary_objective") not in options:
                 st.session_state["ui_secondary_objective"] = options[0]
             st.selectbox(
@@ -218,11 +183,12 @@ def render() -> None:
                 key="ui_secondary_objective",
                 format_func=lambda value: f"{Objective(value).label_zh}",
             )
+        elif time_disabled:
+            st.caption("派工规则按自身准则生成排程。所选目标仅用于结果统计。")
+        elif algorithm == "CP-SAT":
+            st.caption("时间预算只约束搜索。允许提前停止时，若上下界尚未闭合，将仅标为可行解。")
         else:
-            st.caption(
-                "单目标算法最小化上方目标。平均流动时间、利用率等指标会在结果中独立报告，"
-                "但不会偷偷混入目标函数。"
-            )
+            st.caption("搜索在到达迭代上限或时间预算时停止，返回已找到的最佳可行解。")
 
     config["algorithm"] = algorithm
     config["objective_value"] = objective_value
@@ -233,7 +199,7 @@ def render() -> None:
     ensure_parameter_defaults(algorithm)
     for name, spec in PARAM_SPECS.get(algorithm, {}).items():
         st.session_state.setdefault(_ui_key(algorithm, name), config["params"][algorithm][name])
-    section_label("03", "算法参数", "当前算法的真实可调参数")
+    section_label("02", "算法参数", algorithm)
     if algorithm in PARAM_SPECS:
         specs = list(PARAM_SPECS[algorithm].items())
         columns = st.columns(min(3, len(specs)))
@@ -245,7 +211,7 @@ def render() -> None:
                 else:
                     _number_widget(algorithm, name, spec)
         if algorithm == "CP-SAT":
-            st.caption("默认单线程（num_search_workers=1）以保证严格可复现性；需要加速时可调高并行线程数。")
+            st.caption("默认单线程（num_search_workers=1）更易复现，时限仍可能影响结果；需要加速时可调高并行线程数。")
         st.button(
             "恢复该算法默认参数",
             on_click=_reset_algorithm_parameters,
@@ -258,7 +224,7 @@ def render() -> None:
 
     spec = ALGORITHM_SPECS[algorithm]
     unsupported = instance.constraints - spec.capabilities
-    section_label("04", "当前实例约束检查")
+    section_label("03", "当前实例约束检查")
     chips_text = "、".join(
         capability_label(constraint) for constraint in sorted(instance.constraints, key=lambda item: item.value)
     ) or "无特殊约束"
@@ -273,13 +239,31 @@ def render() -> None:
         )
     else:
         st.success("当前算法显式支持该实例的全部硬约束。")
-    callout(
-        "求解会在「算法运行」页启动；CP-SAT 的 time_limit 只限制求解阶段，"
-        "模型构建时间和结果校验时间另计。实验对比使用同一时间预算。",
+    st.button("前往算法运行 →", type="primary", on_click=navigate, args=("算法运行",))
+
+    section_label("04", "算法能力矩阵", "✓ 表示算法显式支持该约束")
+    constraints = list(Constraint)
+    matrix_rows = []
+    for name in ALGORITHM_ORDER:
+        spec = ALGORITHM_SPECS[name]
+        row = {
+            "算法": name,
+            "类别": spec.category,
+        }
+        row["适用性"] = "缺少交期" if name == "EDD" and not instance.due_dates_present else "可用"
+        for constraint in constraints:
+            row[capability_label(constraint)] = (
+                "✓" if constraint in spec.capabilities else "—"
+            )
+        row["确定性"] = "是" if spec.deterministic else "否"
+        matrix_rows.append(row)
+    st.dataframe(
+        pd.DataFrame(matrix_rows),
+        width="stretch",
+        hide_index=True,
+        height=430,
     )
-    if st.button("前往算法运行 →"):
-        st.session_state["nav"] = "算法运行"
-        st.rerun()
+
 
 
 def _reset_algorithm_parameters(algorithm: str) -> None:

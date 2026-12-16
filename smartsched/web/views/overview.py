@@ -11,13 +11,13 @@ from ...visualization import (
     wip_figure,
 )
 from ..components import (
-    callout,
+    format_percent,
     kpi_grid,
     page_header,
     plotly_chart,
     section_label,
 )
-from ..state import baseline_result, current_instance
+from ..state import baseline_result, current_instance, navigate
 
 
 def render() -> None:
@@ -30,88 +30,78 @@ def render() -> None:
     page_header(
         "Operations overview",
         "生产概览",
-        (
-            f"当前实例：{instance.name}。"
-            "先看履约、设备和瓶颈，再决定进入哪个分析页面。"
-        ),
+        instance.name,
         chips=[
-            ("EDD 基线" if is_baseline else f"{active.algorithm} 结果", "ok" if not is_baseline else ""),
+            (f"{active.algorithm} 基线" if is_baseline else f"{active.algorithm} 结果", "ok"),
             (f"{instance.num_jobs} 个订单", ""),
             (f"{instance.num_machines} 台设备", ""),
             (f"{instance.num_operations} 道工序", ""),
         ],
     )
-    if result is None:
-        callout(
-            "尚未保存优化结果。下面的数字来自一条 EDD 可行排程，只用于理解基线。"
-            "前往「调度参数」配置预算，再到「算法运行」比较真实结果。",
-            tone="warn",
-        )
-    else:
-        callout(
-            f"当前展示 {active.algorithm} 的排程；结果状态为 "
-            f"<b>{active.status}</b>。理论最优证伪与求解器元数据可在「结果分析」查看。",
-        )
-
+    due_caption = f"{metrics.due_job_count} 单有交期 · {metrics.tardy_job_count} 单拖期"
     kpi_grid(
         [
             {
-                "label": "最大完工时间 / Makespan",
-                "value": f"{metrics.makespan}",
+                "label": "最大完工时间",
+                "value": metrics.makespan,
                 "unit": "min",
-                "caption": "最后一道工序的完工时刻",
+                "caption": "Makespan",
             },
             {
-                "label": "订单准时交付率",
-                "value": "—" if metrics.on_time_rate is None else f"{metrics.on_time_rate:.0%}",
-                "caption": f"{metrics.tardy_job_count} 个订单拖期",
+                "label": "准时交付率",
+                "value": format_percent(metrics.on_time_rate),
+                "caption": due_caption if metrics.due_job_count else "订单未提供交期",
             },
             {
-                "label": "总拖期时间",
-                "value": f"{metrics.total_tardiness}",
+                "label": "平均流动时间",
+                "value": f"{metrics.average_flow_time:.1f}",
                 "unit": "min",
-                "caption": "max(0, C_j − d_j) 求和",
+                "caption": "投放至订单完工",
             },
             {
-                "label": "平均设备利用率",
-                "value": f"{metrics.average_utilization:.1%}",
-                "caption": "加工时间 / Cmax",
+                "label": "设备利用率",
+                "value": format_percent(metrics.available_utilization),
+                "caption": "加工时间 / 可用产能",
             },
             {
-                "label": "平均在制品 / WIP",
+                "label": "平均在制品",
                 "value": f"{metrics.average_wip:.2f}",
                 "unit": "单",
-                "caption": f"峰值为 {metrics.max_wip} 单",
+                "caption": f"在制峰值 {metrics.max_wip} 单",
             },
             {
-                "label": "瓶颈设备",
+                "label": "最高负载设备",
                 "value": metrics.bottleneck_machine,
                 "caption": f"加工负载 {metrics.bottleneck_load} min",
             },
         ]
     )
-
-    section_label("01", "资源负载与订单履约", "基于当前选择/基线排程")
-    left, right = st.columns([1.15, 1])
-    with left:
-        plotly_chart(machine_load_figure(instance, metrics), key="overview_load")
-    with right:
-        plotly_chart(delivery_figure(instance, metrics), key="overview_delivery")
-
-    section_label("02", "当前排程", f"{'基线 EDD' if is_baseline else active.algorithm_label}")
+    section_label("01", "生产排程", "悬停查看工序 · 滚轮缩放 · 单击图例筛选订单")
+    note = "基线排程" if is_baseline else ("已证明最优" if result.proven_optimal else "可行方案")
     plotly_chart(
         gantt_figure(
-            instance,
-            active.schedule,
-            title="当前排程视图 / Current schedule",
+            instance, active.schedule,
+            title=f"{active.algorithm}  ·  {note}    /    设备甘特图",
+            height=max(292, 54 * instance.num_machines + 112),
         ),
         key="overview_gantt",
     )
-
-    section_label("03", "生产状态", "WIP 与设备可用性")
+    section_label("02", "设备与订单", "橙色标注最高负载设备")
+    left, right = st.columns([1, 1.15])
+    with left:
+        plotly_chart(machine_load_figure(instance, metrics), key="overview_load")
+    with right:
+        if metrics.due_job_count:
+            plotly_chart(delivery_figure(instance, metrics), key="overview_delivery")
+        else:
+            plotly_chart(wip_figure(instance, active.schedule), key="overview_wip")
+    section_label("03", "生产状态", "灰色区间表示设备不可用")
     left, right = st.columns([1.1, 1])
     with left:
-        plotly_chart(wip_figure(instance, active.schedule), key="overview_wip")
+        if metrics.due_job_count:
+            plotly_chart(wip_figure(instance, active.schedule), key="overview_wip")
+        else:
+            st.caption("当前实例缺少交期，已使用 MWKR 作为基线。可在订单管理中补充交期。")
     with right:
         st.markdown("##### 设备状态 / Machine status")
         rows = []
@@ -147,14 +137,8 @@ def render() -> None:
 
     c1, c2, c3 = st.columns([1, 1, 1])
     with c1:
-        if st.button("配置调度参数 →"):
-            st.session_state["nav"] = "调度参数"
-            st.rerun()
+        st.button("配置调度参数 →", on_click=navigate, args=("调度参数",))
     with c2:
-        if st.button("查看算法运行 →"):
-            st.session_state["nav"] = "算法运行"
-            st.rerun()
+        st.button("查看算法运行 →", on_click=navigate, args=("算法运行",))
     with c3:
-        if st.button("导入 / 生成数据 →"):
-            st.session_state["nav"] = "数据导入导出"
-            st.rerun()
+        st.button("导入 / 生成数据 →", on_click=navigate, args=("数据导入导出",))

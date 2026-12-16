@@ -12,6 +12,12 @@ web application:
 The setup gap is a minimum separation between consecutive operations on a
 machine.  It is not a separate processing operation, so it appears as waiting
 time rather than as processing time.
+
+The historical utilization and idle fields use the full [0, Cmax) window.
+Fields prefixed with available_ exclude unavailable time and the delay before
+a machine is ready. A machine with no available time has no utilization ratio.
+Tardiness and on-time statistics describe only jobs with known due dates.
+
 """
 
 from __future__ import annotations
@@ -52,6 +58,17 @@ class Metrics:
     average_wip: float
     job_completion_times: Mapping[str, int]
     job_flow_times: Mapping[str, int]
+    due_job_count: int
+    available_utilization: float | None
+    available_time_by_machine: Mapping[str, int]
+    available_idle_by_machine: Mapping[str, int]
+    available_utilization_by_machine: Mapping[str, float | None]
+
+    def audit_values(self) -> dict[str, object]:
+        """Include every job and machine claim for validate_result or JSON."""
+        return {
+            key: dict(value) if isinstance(value, Mapping) else value for key, value in vars(self).items()
+        }
 
     def objective_value(self, objective: Objective) -> float:
         return {
@@ -61,7 +78,7 @@ class Metrics:
             Objective.WEIGHTED_TARDINESS: float(self.weighted_tardiness),
         }[objective]
 
-    def summary(self) -> dict[str, float | int | None]:
+    def summary(self) -> dict[str, float | int | str | None]:
         """Flat summary suitable for a results table or CSV export."""
         return {
             "makespan": self.makespan,
@@ -75,6 +92,8 @@ class Metrics:
             "weighted_tardiness": self.weighted_tardiness,
             "on_time_rate": self.on_time_rate,
             "tardy_job_count": self.tardy_job_count,
+            "due_job_count": self.due_job_count,
+            "available_utilization": self.available_utilization,
             "average_utilization": self.average_utilization,
             "load_balance_rate": self.load_balance_rate,
             "load_cv": self.load_cv,
@@ -116,18 +135,14 @@ def machine_utilization(
         horizon = schedule.makespan
         result: dict[str, float] = {}
         for machine in instance.machines:
-            busy = sum(
-                entry.processing_time for entry in by_machine.get(machine.id, [])
-            )
+            busy = sum(entry.processing_time for entry in by_machine.get(machine.id, []))
             result[machine.id] = busy / horizon
         return result
     if bucket_size <= 0:
         raise ValueError("bucket_size 必须为正整数。")
     horizon = schedule.makespan
     n_buckets = (horizon + bucket_size - 1) // bucket_size
-    matrix: dict[str, list[float]] = {
-        machine.id: [0.0] * n_buckets for machine in instance.machines
-    }
+    matrix: dict[str, list[float]] = {machine.id: [0.0] * n_buckets for machine in instance.machines}
     for entry in schedule.entries:
         start_bucket = entry.start // bucket_size
         end_bucket = (entry.end - 1) // bucket_size
@@ -145,9 +160,7 @@ def machine_utilization(
     return matrix
 
 
-def wip_profile(
-    instance: Instance, schedule: Schedule
-) -> tuple[list[tuple[int, int]], int, float]:
+def wip_profile(instance: Instance, schedule: Schedule) -> tuple[list[tuple[int, int]], int, float]:
     """Return WIP event points, maximum WIP and time-average WIP.
 
     A job is work-in-process from the start of its first operation until the
@@ -195,9 +208,7 @@ def compute_metrics(instance: Instance, schedule: Schedule) -> Metrics:
     if expected != actual:
         missing = sorted(expected - actual)
         extra = sorted(actual - expected)
-        raise ScheduleValidationError(
-            f"排程工序集合不完整：缺少 {missing}，未知 {extra}。"
-        )
+        raise ScheduleValidationError(f"排程工序集合不完整：缺少 {missing}，未知 {extra}。")
 
     horizon = schedule.makespan
     if horizon <= 0:
@@ -218,13 +229,9 @@ def compute_metrics(instance: Instance, schedule: Schedule) -> Metrics:
             try:
                 entry = by_operation[operation.id]
             except KeyError as exc:
-                raise ScheduleValidationError(
-                    f"缺少工序 {operation.id} 的排程记录。"
-                ) from exc
+                raise ScheduleValidationError(f"缺少工序 {operation.id} 的排程记录。") from exc
             if entry.start < operation_ready:
-                raise ScheduleValidationError(
-                    f"工件 {job.id} 的工序顺序/释放时间被违反。"
-                )
+                raise ScheduleValidationError(f"工件 {job.id} 的工序顺序/释放时间被违反。")
             total_waiting += entry.start - operation_ready
             operation_ready = entry.end
         completion = operation_ready
@@ -240,44 +247,52 @@ def compute_metrics(instance: Instance, schedule: Schedule) -> Metrics:
     processing_by_machine: dict[str, int] = {}
     utilization: dict[str, float] = {}
     idle: dict[str, int] = {}
+    available: dict[str, int] = {}
+    available_idle: dict[str, int] = {}
+    available_utilization: dict[str, float | None] = {}
     for machine in instance.machines:
         entries = by_machine.get(machine.id, [])
         busy = sum(entry.processing_time for entry in entries)
         processing_by_machine[machine.id] = busy
         utilization[machine.id] = busy / horizon
         idle[machine.id] = horizon - busy
+        # 停机区间已互斥。只减去与可用起点至排程结束窗口的交集，避免重复扣时。
+        left = min(machine.available_from, horizon)
+        blocked = sum(
+            max(0, min(window.end, horizon) - max(window.start, left)) for window in machine.unavailable
+        )
+        capacity = horizon - left - blocked
+        available[machine.id] = capacity
+        available_idle[machine.id] = capacity - busy
+        available_utilization[machine.id] = busy / capacity if capacity else None
         required_setup = 0
         if entries:
             first_operation = instance.operation_index[entries[0].operation_id]
-            required_setup = instance.setup_time(
-                machine.initial_family, first_operation.setup_family
-            )
+            required_setup = instance.setup_time(machine.initial_family, first_operation.setup_family)
         for previous, current in zip(entries, entries[1:]):
             prev_op = instance.operation_index[previous.operation_id]
             curr_op = instance.operation_index[current.operation_id]
-            required_setup += instance.setup_time(
-                prev_op.setup_family, curr_op.setup_family
-            )
+            required_setup += instance.setup_time(prev_op.setup_family, curr_op.setup_family)
         total_required_setup += required_setup
 
     loads = list(processing_by_machine.values())
-    bottleneck_machine = max(
-        instance.machines, key=lambda m: (processing_by_machine[m.id], m.id)
-    ).id
+    bottleneck_machine = max(instance.machines, key=lambda m: (processing_by_machine[m.id], m.id)).id
     bottleneck_load = processing_by_machine[bottleneck_machine]
     mean_load = sum(loads) / len(loads)
-    load_balance_rate = (
-        sum(loads) / (len(loads) * max(loads)) if max(loads) > 0 else 1.0
-    )
+    load_balance_rate = sum(loads) / (len(loads) * max(loads)) if max(loads) > 0 else 1.0
     load_cv = pstdev(loads) / mean_load if mean_load > 0 else 0.0
 
     _, max_wip, average_wip = wip_profile(instance, schedule)
     job_flow_total = sum(job_flow_times.values())
-    on_time_rate = (
-        (jobs_with_due - tardy_jobs) / jobs_with_due if jobs_with_due else None
-    )
+    on_time_rate = (jobs_with_due - tardy_jobs) / jobs_with_due if jobs_with_due else None
 
+    total_capacity = sum(available.values())
     return Metrics(
+        due_job_count=jobs_with_due,
+        available_utilization=sum(loads) / total_capacity if total_capacity else None,
+        available_time_by_machine=MappingProxyType(available),
+        available_idle_by_machine=MappingProxyType(available_idle),
+        available_utilization_by_machine=MappingProxyType(available_utilization),
         makespan=horizon,
         total_completion_time=sum(job_completion_times.values()),
         total_flow_time=job_flow_total,
@@ -318,8 +333,6 @@ def setup_gap_before(instance: Instance, schedule: Schedule) -> dict[str, int]:
         previous_family = machine.initial_family
         for entry in entries:
             operation = instance.operation_index[entry.operation_id]
-            gaps[entry.operation_id] = instance.setup_time(
-                previous_family, operation.setup_family
-            )
+            gaps[entry.operation_id] = instance.setup_time(previous_family, operation.setup_family)
             previous_family = operation.setup_family
     return gaps

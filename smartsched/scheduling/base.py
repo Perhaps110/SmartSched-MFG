@@ -5,9 +5,22 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar
 
-from ..exceptions import UnsupportedConstraintError
+from ..exceptions import InstanceError, UnsupportedConstraintError
 from ..models import Constraint, Instance, Objective
 from ..results import SolveResult
+
+
+def check_objective(instance: Instance, objective: Objective, *, rule: str | None = None) -> None:
+    """交期模型不能把数据缺失解释成按时交付。规则和目标共享同一检查。"""
+    if not isinstance(objective, Objective):
+        raise ValueError("请使用 Objective 枚举指定目标")
+    if rule == "EDD" or objective in {Objective.TOTAL_TARDINESS, Objective.WEIGHTED_TARDINESS}:
+        missing = [job.id for job in instance.jobs if job.due_date is None]
+        if missing:
+            raise InstanceError(
+                "EDD 和拖期目标要求全部订单都有交期。缺少交期的订单共 "
+                f"{len(missing)} 个，包含 {', '.join(missing[:5])}。"
+            )
 
 
 class BaseScheduler(ABC):

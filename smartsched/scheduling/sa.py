@@ -10,10 +10,9 @@ from typing import Any, ClassVar
 from ..metrics import compute_metrics
 from ..models import Constraint, Instance, Objective
 from ..results import HistoryPoint, SolveResult
-from .base import BaseScheduler
+from .base import BaseScheduler, check_objective
 from .encoding import (
-    Encoding,
-    FastEvaluator,
+    SearchBudget,
     best_dispatch_encoding,
     decode,
     dispatch_encoding,
@@ -39,6 +38,7 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         **parameters: Any,
     ) -> SolveResult:
         self.assert_supported(instance)
+        check_objective(instance, objective)
         started = time.perf_counter()
         rng = random.Random(seed if seed is not None else 0)
         initial_rule = str(parameters.get("initial_rule", "BEST")).upper()
@@ -62,28 +62,29 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         if markov_length < 1:
             raise ValueError("markov_length 必须为正整数。")
 
-        evaluator = FastEvaluator(instance)
+        if history_interval < 1 or not minimum_temperature > 0:
+            raise ValueError("记录间隔和最低温度必须为正数。")
+        if not 0 <= machine_probability <= 1 or not 0 <= critical_probability <= 1:
+            raise ValueError("邻域概率必须在 [0, 1] 内。")
+        budget = SearchBudget(instance, objective, started, time_limit, parameters.get("max_evaluations"))
+        evaluate = budget.evaluate
+        evaluator = budget.evaluator
         if initial_rule == "BEST":
-            current, current_value = best_dispatch_encoding(instance, objective)
+            current, current_value = best_dispatch_encoding(instance, objective, budget=budget)
         else:
             current = dispatch_encoding(instance, initial_rule)
-            current_value = evaluator.evaluate_objective(current, objective)
+            current_value = evaluate(current)
         best = current
         best_value = current_value
-        cache: dict[Encoding, float] = {current: current_value}
-
-        def evaluate(encoding: Encoding) -> float:
-            cached = cache.get(encoding)
-            if cached is None:
-                cached = evaluator.evaluate_objective(encoding, objective)
-                cache[encoding] = cached
-            return cached
 
         # Calibrate T0 so a typical uphill move has roughly 50% acceptance.
         initial_temperature = parameters.get("initial_temperature")
         if initial_temperature is None:
             deltas: list[float] = []
+            budget.phase = "calibration"
             for _ in range(20):
+                if budget.stopped:
+                    break
                 neighbor, _move = guided_random_neighbor(
                     evaluator,
                     current,
@@ -92,7 +93,10 @@ class SimulatedAnnealingScheduler(BaseScheduler):
                     critical_probability=critical_probability,
                     machine_probability=machine_probability,
                 )
-                delta = evaluate(neighbor) - current_value
+                value = evaluate(neighbor)
+                if value < best_value:
+                    best, best_value = neighbor, value
+                delta = value - current_value
                 if delta > 0:
                     deltas.append(delta)
             initial_temperature = (
@@ -101,6 +105,9 @@ class SimulatedAnnealingScheduler(BaseScheduler):
                 else 1.0
             )
         temperature = float(initial_temperature)
+        if not temperature > 0 or not math.isfinite(temperature):
+            raise ValueError("初始温度必须是有限正数。")
+        budget.phase = "annealing"
         history: list[HistoryPoint] = [
             HistoryPoint(
                 step=0,
@@ -115,7 +122,7 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         reheats = 0
 
         for iteration in range(1, iterations + 1):
-            if time.perf_counter() - started >= time_limit:
+            if budget.stopped:
                 break
             candidate, _move = guided_random_neighbor(
                 evaluator,
@@ -162,7 +169,7 @@ class SimulatedAnnealingScheduler(BaseScheduler):
         schedule = decode(instance, best)
         metrics = compute_metrics(instance, schedule)
         elapsed = time.perf_counter() - started
-        if history[-1].best_value != best_value:
+        if history[-1].step != completed:
             history.append(
                 HistoryPoint(
                     step=completed,
@@ -194,11 +201,12 @@ class SimulatedAnnealingScheduler(BaseScheduler):
                 "minimum_temperature": minimum_temperature,
                 "machine_probability": machine_probability,
                 "time_limit": time_limit,
+                "max_evaluations": parameters.get("max_evaluations"),
             },
             solver_metadata={
                 "optimality_proven": False,
                 "accepted_moves": accepted,
-                "evaluations": len(cache),
+                **budget.metadata("iterations" if completed == iterations else "temperature"),
                 "reheats": reheats,
                 "markov_length": markov_length,
                 "note": "启发式算法；可行解不代表最优。",

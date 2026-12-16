@@ -24,8 +24,8 @@ def sidebar_brand(instance_name: str, origin: str, n_jobs: int, n_machines: int,
         <div class="ss-brand">
           <img src="{logo_data_uri()}" alt="SmartSched">
           <div>
-            <div class="ss-brand-name">SMARTSCHED</div>
-            <div class="ss-brand-sub">生产调度与优化 · Scheduling &amp; Optimisation</div>
+            <div class="ss-brand-name">SmartSched <em>MFG</em></div>
+            <div class="ss-brand-sub">制造调度与优化工作台</div>
           </div>
         </div>
         """,
@@ -34,9 +34,9 @@ def sidebar_brand(instance_name: str, origin: str, n_jobs: int, n_machines: int,
     st.markdown(
         f"""
         <div class="ss-side-instance">
-          <div class="ss-side-label">当前实例 / Instance</div>
-          <strong>{html.escape(instance_name)}</strong><br>
-          <span>{html.escape(origin)}</span><br>
+          <div class="ss-side-label">当前实例</div>
+          <strong>{html.escape(instance_name.split(" / ")[0])}</strong><br>
+          <small>{html.escape(origin)}</small>
           <span>{n_jobs} 订单 · {n_machines} 设备 · {n_ops} 工序</span>
         </div>
         """,
@@ -124,6 +124,7 @@ def chip(label: str, tone: str = "") -> str:
 
 
 def plotly_chart(figure: go.Figure, *, key: str | None = None) -> None:
+    figure.update_layout(title_font_size=15, title_font_weight=600, title_pad_l=17)
     st.plotly_chart(
         figure,
         width="stretch",

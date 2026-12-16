@@ -9,15 +9,12 @@ from typing import Any, ClassVar
 from ..metrics import compute_metrics
 from ..models import Constraint, Instance, Objective
 from ..results import HistoryPoint, SolveResult
-from .base import BaseScheduler
+from .base import BaseScheduler, check_objective
 from .encoding import (
-    DISPATCH_RULES,
     Encoding,
-    FastEvaluator,
+    SearchBudget,
     decode,
-    dispatch_encoding,
-    random_encoding,
-    smart_random_encoding,
+    initial_population,
 )
 from .ga import job_based_crossover, mutate
 from .moves import critical_neighbors
@@ -25,37 +22,34 @@ from .ts import TabuSearchScheduler
 
 
 def _memetic_local_search(
-    evaluator: FastEvaluator,
+    budget: SearchBudget,
     encoding: Encoding,
     objective: Objective,
-    cache: dict[Encoding, float],
+    current_val: float,
     *,
     steps: int,
     tenure: int = 5,
-    deadline: float,
 ) -> tuple[Encoding, float]:
     """Short deterministic critical-path tabu intensification inside GA generations."""
     current = encoding
-    if current not in cache:
-        cache[current] = evaluator.evaluate_objective(current, objective)
-    current_val = cache[current]
     best = current
     best_val = current_val
     tabu: dict[tuple[Any, ...], int] = {}
 
     for step in range(1, steps + 1):
-        if time.perf_counter() >= deadline:
+        if budget.stopped:
             break
-        cands = critical_neighbors(evaluator, current, objective, max_moves=60)
+        cands = critical_neighbors(budget.evaluator, current, objective, max_moves=60)
         if not cands:
             break
         scored: list[tuple[float, tuple[Any, ...], tuple[Any, ...], Encoding]] = []
         for cand, key, rev_key, _ in cands:
-            val = cache.get(cand)
-            if val is None:
-                val = evaluator.evaluate_objective(cand, objective)
-                cache[cand] = val
+            if budget.stopped:
+                break
+            val = budget.evaluate(cand)
             scored.append((val, key, rev_key, cand))
+        if not scored:
+            break
         admissible = [
             item
             for item in scored
@@ -93,6 +87,7 @@ class HybridGATScheduler(BaseScheduler):
         **parameters: Any,
     ) -> SolveResult:
         self.assert_supported(instance)
+        check_objective(instance, objective)
         started = time.perf_counter()
         ga_share = float(parameters.pop("ga_share", 0.6))
         if not 0 < ga_share < 1:
@@ -110,36 +105,22 @@ class HybridGATScheduler(BaseScheduler):
         ts_tenure = int(parameters.pop("ts_tenure", 7))
 
         rng = random.Random(seed if seed is not None else 0)
-        evaluator = FastEvaluator(instance)
-        cache: dict[Encoding, float] = {}
-
-        def fitness(encoding: Encoding) -> float:
-            cached = cache.get(encoding)
-            if cached is not None:
-                return cached
-            val = evaluator.evaluate_objective(encoding, objective)
-            cache[encoding] = val
-            return val
-
-        ga_deadline = started + max(0.05, time_limit * ga_share)
-        seed_encodings: list[Encoding] = []
-        for rule in DISPATCH_RULES:
-            try:
-                seed_encodings.append(dispatch_encoding(instance, rule))
-            except Exception:  # pragma: no cover
-                continue
-        if len(seed_encodings) > population_size:
-            seed_encodings = sorted(seed_encodings, key=fitness)[:population_size]
-        initial = list(seed_encodings)
-        while len(initial) < population_size:
-            if len(initial) % 2 == 0:
-                initial.append(smart_random_encoding(instance, rng))
-            else:
-                initial.append(random_encoding(instance, rng))
-        population: list[tuple[Encoding, float]] = sorted(
-            [(enc, fitness(enc)) for enc in initial],
-            key=lambda item: item[1],
-        )
+        if population_size < 2 or generations < 1 or tournament_size < 1:
+            raise ValueError("种群至少需要两个个体，代数和锦标赛人数必须为正。")
+        if not all(0 <= rate <= 1 for rate in (mutation_rate, machine_mutation_rate, crossover_rate)):
+            raise ValueError("交叉、变异概率必须在 [0,1] 内。")
+        if not 0 <= elitism <= population_size or local_search_interval < 0 or memetic_ts_steps < 0:
+            raise ValueError("精英数量、局部搜索间隔或步数不合法。")
+        if ts_iterations < 1 or ts_tenure < 1:
+            raise ValueError("禁忌搜索迭代次数和禁忌期限必须为正数。")
+        # 两种预算的分配方式分开。按评价数分配时，时间只作为全程安全上限。
+        limit = parameters.get("max_evaluations")
+        budget = SearchBudget(instance, objective, started, time_limit, limit)
+        if limit is None:
+            budget.deadline = started + time_limit * ga_share
+        else:
+            budget.limit = max(1, int(limit * ga_share))
+        population = initial_population(instance, rng, population_size, budget)
         best_enc, best_val = population[0]
         history: list[HistoryPoint] = [
             HistoryPoint(
@@ -152,10 +133,11 @@ class HybridGATScheduler(BaseScheduler):
         ]
 
         for generation in range(1, generations + 1):
-            if time.perf_counter() >= ga_deadline:
+            if budget.stopped:
                 break
             next_pop: list[tuple[Encoding, float]] = list(population[: max(0, elitism)])
-            while len(next_pop) < population_size:
+            budget.phase = "offspring"
+            while len(next_pop) < population_size and not budget.stopped:
                 pa = min(rng.sample(population, min(tournament_size, len(population))), key=lambda x: x[1])[0]
                 pb = min(rng.sample(population, min(tournament_size, len(population))), key=lambda x: x[1])[0]
                 child = (
@@ -170,21 +152,23 @@ class HybridGATScheduler(BaseScheduler):
                     mutation_rate=mutation_rate,
                     machine_mutation_rate=machine_mutation_rate,
                 )
-                next_pop.append((child, fitness(child)))
+                next_pop.append((child, budget.evaluate(child)))
+            if not next_pop:
+                break
             population = sorted(next_pop, key=lambda x: x[1])[:population_size]
             if (
                 local_search_interval > 0
                 and generation % local_search_interval == 0
-                and time.perf_counter() < ga_deadline
+                and not budget.stopped
             ):
+                budget.phase = "memetic"
                 ls_enc, ls_val = _memetic_local_search(
-                    evaluator,
+                    budget,
                     population[0][0],
                     objective,
-                    cache,
+                    population[0][1],
                     steps=memetic_ts_steps,
                     tenure=max(3, ts_tenure - 2),
-                    deadline=ga_deadline,
                 )
                 if ls_val < population[0][1]:
                     population[0] = (ls_enc, ls_val)
@@ -209,34 +193,39 @@ class HybridGATScheduler(BaseScheduler):
             "iterations": ts_iterations,
             "tenure": ts_tenure,
         }
-        if remaining > 0.02:
-            try:
-                ts_result = TabuSearchScheduler().solve(
-                    instance,
-                    objective=objective,
-                    time_limit=remaining,
-                    seed=seed,
-                    initial_encoding=best_enc,
-                    **ts_parameters,
-                )
-            except Exception:  # pragma: no cover - Memetic GA result remains usable
-                ts_result = None
+        ga_generations = history[-1].step
+        if limit is not None:
+            ts_parameters["max_evaluations"] = limit - budget.count
+        phases = dict(budget.phases)
+        reason = "max_evaluations" if limit == budget.count else "time_limit"
+        ts_steps = 0
+        if remaining > 0 and (limit is None or budget.count < limit):
+            ts_result = TabuSearchScheduler().solve(
+                instance,
+                objective=objective,
+                time_limit=remaining,
+                seed=seed,
+                initial_encoding=best_enc,
+                **ts_parameters,
+            )
+            phases["terminal_ts"] = ts_result.solver_metadata["evaluations"]
+            reason = ts_result.solver_metadata["stop_reason"]
+            ts_steps = ts_result.solver_metadata["iterations_completed"]
 
         final_encoding = best_enc
         final_schedule = decode(instance, best_enc)
-        final_value = best_val
         if ts_result is not None and ts_result.objective_value <= best_val:
             final_encoding = ts_result.solution_encoding or best_enc
             final_schedule = ts_result.schedule
-            final_value = ts_result.objective_value
         elapsed = time.perf_counter() - started
         if ts_result is not None:
             offset = history[-1].step if history else 0
             history.extend(
                 HistoryPoint(
-                    step=offset + point.step,
+                    step=offset + 1 + point.step,
                     elapsed_seconds=ga_elapsed + point.elapsed_seconds,
-                    best_value=min(point.best_value, final_value),
+                    # 只能带入 GA 结束时已有的上界，不能回填未来的改进。
+                    best_value=min(point.best_value, best_val),
                     current_value=point.current_value,
                     note="tabu phase",
                 )
@@ -263,6 +252,7 @@ class HybridGATScheduler(BaseScheduler):
                 "local_search_interval": local_search_interval,
                 "memetic_ts_steps": memetic_ts_steps,
                 "time_limit": time_limit,
+                "max_evaluations": parameters.get("max_evaluations"),
                 "ts_parameters": dict(ts_parameters),
             },
             solver_metadata={
@@ -271,11 +261,12 @@ class HybridGATScheduler(BaseScheduler):
                 "ts_objective": (
                     ts_result.objective_value if ts_result is not None else None
                 ),
-                "evaluations": len(cache) + (
-                    int(ts_result.solver_metadata.get("evaluations", 0))
-                    if ts_result is not None
-                    else 0
-                ),
+                "evaluations": sum(phases.values()),
+                "phase_evaluations": phases,
+                "max_evaluations": limit,
+                "stop_reason": reason,
+                "generations_completed": ga_generations,
+                "ts_iterations_completed": ts_steps,
                 "note": "代内 Memetic 混合启发式（GA+关键路径TS）；可行解不代表最优。",
             },
             solution_encoding=final_encoding,

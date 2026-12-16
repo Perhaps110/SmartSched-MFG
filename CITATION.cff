@@ -1,11 +1,10 @@
 cff-version: 1.2.0
 message: "If you use SmartSched in teaching or research, please cite the software and its version."
-title: "SmartSched: Intelligent Manufacturing Scheduling and Optimization Platform"
+title: "SmartSched MFG: Intelligent Manufacturing Scheduling and Optimization Platform"
 abstract: "An open-source, validated scheduling workbench for job-shop and flexible job-shop scheduling, with dispatch rules, CP-SAT, metaheuristics, experiments, and Chinese teaching materials."
 authors:
   - name: "SmartSched Contributors"
-version: 0.1.0
-date-released: 2026-12-15
+version: 0.2.0
 license: MIT
 repository-code: "https://github.com/Perhaps110/111"
 url: "https://github.com/Perhaps110/111"
@@ -18,9 +17,9 @@ keywords:
   - production scheduling
 preferred-citation:
   type: software
-  title: "SmartSched: Intelligent Manufacturing Scheduling and Optimization Platform"
+  title: "SmartSched MFG: Intelligent Manufacturing Scheduling and Optimization Platform"
   authors:
     - name: "SmartSched Contributors"
   year: 2026
-  version: 0.1.0
+  version: 0.2.0
   license: MIT

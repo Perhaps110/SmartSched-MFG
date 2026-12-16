@@ -9,14 +9,15 @@ from typing import Any, ClassVar
 from ..metrics import compute_metrics
 from ..models import Constraint, Instance, Objective
 from ..results import HistoryPoint, SolveResult
-from .base import BaseScheduler
+from .base import BaseScheduler, check_objective
 from .encoding import (
     Encoding,
-    FastEvaluator,
+    SearchBudget,
     best_dispatch_encoding,
     decode,
     dispatch_encoding,
     flatten_operations,
+    validate_encoding,
 )
 from .moves import change_machine, critical_neighbors, swap_positions
 
@@ -54,6 +55,7 @@ class TabuSearchScheduler(BaseScheduler):
         **parameters: Any,
     ) -> SolveResult:
         self.assert_supported(instance)
+        check_objective(instance, objective)
         started = time.perf_counter()
         initial_rule = str(parameters.get("initial_rule", "BEST")).upper()
         max_pair_swaps = int(parameters.get("max_pair_swaps", 1000))
@@ -66,24 +68,20 @@ class TabuSearchScheduler(BaseScheduler):
             raise ValueError("tenure 必须为正整数。")
         if max_pair_swaps < 1:
             raise ValueError("max_pair_swaps 必须为正整数。")
-        evaluator = FastEvaluator(instance)
+        budget = SearchBudget(instance, objective, started, time_limit, parameters.get("max_evaluations"))
+        evaluator = budget.evaluator
+        evaluate = budget.evaluate
         initial_encoding = parameters.get("initial_encoding")
         if isinstance(initial_encoding, Encoding):
+            validate_encoding(instance, initial_encoding)
             current = initial_encoding
+            current_value = evaluate(current)
         elif initial_rule == "BEST":
-            current, _ = best_dispatch_encoding(instance, objective)
+            current, current_value = best_dispatch_encoding(instance, objective, budget=budget)
         else:
             current = dispatch_encoding(instance, initial_rule)
-        cache: dict[Encoding, float] = {}
-
-        def evaluate(encoding: Encoding) -> float:
-            cached = cache.get(encoding)
-            if cached is None:
-                cached = evaluator.evaluate_objective(encoding, objective)
-                cache[encoding] = cached
-            return cached
-
-        current_value = evaluate(current)
+            current_value = evaluate(current)
+        budget.phase = "tabu"
         best = current
         best_value = current_value
         tabu: dict[tuple[Any, ...], int] = {}
@@ -101,7 +99,7 @@ class TabuSearchScheduler(BaseScheduler):
         operations = flatten_operations(instance)
 
         for iteration in range(1, max_iterations + 1):
-            if time.perf_counter() - started >= time_limit:
+            if budget.stopped:
                 break
             candidates: list[_Candidate] = []
             if use_critical_path:
@@ -111,7 +109,7 @@ class TabuSearchScheduler(BaseScheduler):
                     objective,
                     max_moves=min(max_pair_swaps, 160),
                 ):
-                    if time.perf_counter() - started >= time_limit:
+                    if budget.stopped:
                         break
                     value = evaluate(neighbor)
                     candidates.append(
@@ -125,7 +123,7 @@ class TabuSearchScheduler(BaseScheduler):
                     )
 
             # Fallback / diversification when critical neighborhood is empty or stagnant
-            if not candidates or (stagnant > 0 and stagnant % 20 == 0):
+            if not budget.stopped and (not candidates or (stagnant > 0 and stagnant % 20 == 0)):
                 seen_enc = {c.encoding for c in candidates}
                 pairs = [
                     (left, right)
@@ -138,7 +136,7 @@ class TabuSearchScheduler(BaseScheduler):
                     step = len(pairs) / cap
                     pairs = [pairs[int(index * step)] for index in range(cap)]
                 for left, right in pairs:
-                    if time.perf_counter() - started >= time_limit:
+                    if budget.stopped:
                         break
                     neighbor = swap_positions(current, left, right)
                     if neighbor in seen_enc:
@@ -158,10 +156,14 @@ class TabuSearchScheduler(BaseScheduler):
                         )
                     )
                 for operation_index, operation in enumerate(operations):
+                    if budget.stopped:
+                        break
                     if len(operation.eligible_machines) <= 1:
                         continue
                     current_machine = current.machines[operation_index]
                     for machine_id in operation.eligible_machines:
+                        if budget.stopped:
+                            break
                         if machine_id == current_machine:
                             continue
                         neighbor = change_machine(current, operation_index, machine_id)
@@ -173,12 +175,12 @@ class TabuSearchScheduler(BaseScheduler):
                             _Candidate(
                                 encoding=neighbor,
                                 value=value,
-                                tabu_key=("machine", operation.id, machine_id),
-                                reverse_key=("machine", operation.id, current_machine),
+                                tabu_key=("machine", operation_index, machine_id),
+                                reverse_key=("machine", operation_index, current_machine),
                                 description=f"{operation.id}: {current_machine}->{machine_id}",
                             )
                         )
-                    if time.perf_counter() - started >= time_limit:
+                    if budget.stopped:
                         break
 
             if not candidates:
@@ -221,13 +223,13 @@ class TabuSearchScheduler(BaseScheduler):
                         current_value=current_value,
                     )
                 )
-            if time.perf_counter() - started >= time_limit:
+            if budget.stopped:
                 break
 
         schedule = decode(instance, best)
         metrics = compute_metrics(instance, schedule)
         elapsed = time.perf_counter() - started
-        if history[-1].best_value != best_value:
+        if history[-1].step != iterations_done:
             history.append(
                 HistoryPoint(
                     step=iterations_done,
@@ -257,12 +259,14 @@ class TabuSearchScheduler(BaseScheduler):
                 "tenure": tenure,
                 "max_pair_swaps": max_pair_swaps,
                 "time_limit": time_limit,
+                "max_evaluations": parameters.get("max_evaluations"),
             },
             solver_metadata={
                 "optimality_proven": False,
-                "evaluations": len(cache),
+                **budget.metadata("iterations" if iterations_done == max_iterations else "no_neighbors"),
+                "iterations_completed": iterations_done,
                 "neighbourhood": (
-                    "N5/N6 critical-block + FJSP machine reassignment"
+                    "N5/N6-inspired OS edits + FJSP machine reassignment"
                     if use_critical_path
                     else "pair swaps (capped) + machine reassignment"
                 ),

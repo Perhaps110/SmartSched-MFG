@@ -16,7 +16,7 @@ from typing import Iterator
 from ..exceptions import SolverError
 from ..metrics import compute_metrics
 from ..models import Constraint, Instance, Objective, Schedule
-from .base import BaseScheduler
+from .base import BaseScheduler, check_objective
 from .encoding import Encoding, decode, flatten_operations
 
 
@@ -63,6 +63,7 @@ def brute_force(
     exceed ``max_candidates``, so the helper cannot accidentally hang a test or
     notebook.
     """
+    check_objective(instance, objective)
     started = time.perf_counter()
     operations = flatten_operations(instance)
     counts = tuple(len(job.operations) for job in instance.jobs)
@@ -87,7 +88,8 @@ def brute_force(
         machines = tuple(machine_tuple)
         for sequence in _multiset_permutations(counts):
             encoding = Encoding(os=sequence, machines=machines)
-            schedule = decode(instance, encoding, verify=False)
+            # 固定设备顺序后求最早开工，不允许后来的工序改变已枚举的机序。
+            schedule = decode(instance, encoding, verify=False, active=False)
             metrics = compute_metrics(instance, schedule)
             value = metrics.objective_value(objective)
             evaluated += 1

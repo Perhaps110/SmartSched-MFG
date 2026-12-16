@@ -17,6 +17,7 @@ accepted by one is measurable by all three.
 
 from __future__ import annotations
 
+import math
 import time
 from collections import defaultdict
 from importlib.metadata import PackageNotFoundError, version
@@ -35,7 +36,7 @@ from ..models import (
     ScheduleEntry,
 )
 from ..results import HistoryPoint, SolveResult
-from .base import BaseScheduler
+from .base import BaseScheduler, check_objective
 from .encoding import best_dispatch_encoding, decode, flatten_operations
 
 
@@ -58,6 +59,14 @@ def _merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
         else:
             merged.append((start, end))
     return merged
+
+
+def _certificate(status: int, value: float, bound: float) -> tuple[bool, float]:
+    """仅在整数目标的上下界闭合且求解器确认时发布最优性证明。"""
+    if not (math.isfinite(value) and math.isfinite(bound)) or bound > value:
+        raise SolverError("求解器上下界无效")
+    gap = (value - bound) / max(1.0, abs(value))
+    return status == cp_model.OPTIMAL and value == bound and abs(value) < 2**53, gap
 
 
 class _SolutionCollector(cp_model.CpSolverSolutionCallback):
@@ -97,7 +106,11 @@ class CPSATScheduler(BaseScheduler):
         **parameters: Any,
     ) -> SolveResult:
         self.assert_supported(instance)
-        if time_limit <= 0:
+        check_objective(instance, objective)
+        tolerance = float(parameters.get("relative_gap_limit", 0))
+        if not math.isfinite(tolerance) or not 0 <= tolerance <= 1:
+            raise ValueError("relative_gap_limit 必须是 [0, 1] 内的有限数")
+        if not math.isfinite(time_limit) or time_limit <= 0:
             raise ValueError("time_limit 必须为正数。")
         started = time.perf_counter()
         model = cp_model.CpModel()
@@ -218,10 +231,8 @@ class CPSATScheduler(BaseScheduler):
         solver.parameters.log_search_progress = bool(
             parameters.get("log_search_progress", False)
         )
-        if "relative_gap_limit" in parameters:
-            solver.parameters.relative_gap_limit = float(
-                parameters["relative_gap_limit"]
-            )
+        solver.parameters.relative_gap_limit = tolerance
+        solver.parameters.absolute_gap_limit = 0.0
 
         collector = _SolutionCollector()
         status = solver.Solve(model, collector)
@@ -245,17 +256,17 @@ class CPSATScheduler(BaseScheduler):
         )
         metrics = compute_metrics(instance, schedule)
         elapsed = time.perf_counter() - started
-        optimal = status == cp_model.OPTIMAL
         best_bound = float(solver.BestObjectiveBound())
         objective_value = metrics.objective_value(objective)
-        relative_gap = 0.0
-        if not optimal:
-            relative_gap = max(
-                0.0,
-                (objective_value - best_bound) / max(1.0, abs(objective_value)),
-            )
+        if objective_value != solver.ObjectiveValue():
+            raise SolverError("排程复算目标与 CP-SAT 目标不一致")
+        # CP-SAT 达到用户设置的正容差也可能返回 OPTIMAL。必须另查上下界。
+        optimal, relative_gap = _certificate(status, objective_value, best_bound)
+        reason = "proven" if optimal else (
+            "gap_limit" if status == cp_model.OPTIMAL and tolerance else "feasible"
+        )
         history = list(collector.points)
-        if not history or history[-1].best_value != objective_value:
+        if not history or history[-1].best_value != objective_value or history[-1].bound != best_bound:
             history.append(
                 HistoryPoint(
                     step=len(history) + 1,
@@ -279,6 +290,7 @@ class CPSATScheduler(BaseScheduler):
             history=tuple(history),
             parameters={
                 "time_limit": time_limit,
+                "relative_gap_limit": tolerance,
                 "num_search_workers": solver.parameters.num_search_workers,
                 "random_seed": solver.parameters.random_seed,
                 "use_hint": bool(parameters.get("use_hint", True)),
@@ -290,6 +302,8 @@ class CPSATScheduler(BaseScheduler):
                 "ortools_version": _ortools_version(),
                 "status": status_name,
                 "optimality_proven": optimal,
+                "stop_reason": reason,
+                "relative_gap_limit": tolerance,
                 "best_bound": best_bound,
                 "relative_gap": relative_gap,
                 "wall_time_seconds": float(solver.WallTime()),

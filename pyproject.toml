@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
 
 [project]
-name = "smartsched"
-version = "0.1.0"
-description = "SmartSched: intelligent manufacturing scheduling and optimization platform"
+name = "smartsched-mfg"
+version = "0.2.0"
+description = "SmartSched MFG | Reproducible JSSP and FJSP experiments, dynamic rescheduling and a Chinese learning workbench"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT AND CC-BY-SA-4.0"
+license-files = ["LICENSE", "NOTICE", "datasets/benchmarks/LICENSE"]
 authors = [{ name = "SmartSched Contributors" }]
 keywords = [
   "job shop scheduling",
@@ -22,7 +23,6 @@ classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Education",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -36,6 +36,7 @@ dependencies = [
   "plotly>=5.20",
   "streamlit>=1.50",
   "openpyxl>=3.1",
+  "scipy>=1.11",
 ]
 
 [project.urls]
@@ -58,11 +59,15 @@ notebooks = [
 [project.scripts]
 smartsched = "smartsched.cli:main"
 
-[tool.setuptools.packages.find]
-include = ["smartsched*"]
+[tool.hatch.build.targets.wheel]
+packages = ["smartsched"]
 
-[tool.setuptools.package-data]
-smartsched = ["web/assets/*.svg"]
+[tool.hatch.build.targets.wheel.force-include]
+"datasets/benchmarks" = "smartsched/resources/benchmarks"
+"docs" = "smartsched/resources/docs"
+
+[tool.hatch.build.targets.sdist]
+include = ["smartsched", "docs", "datasets/benchmarks", "README*.md", "LICENSE", "NOTICE", "pyproject.toml", "app.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -10,12 +10,13 @@ from typing import Any, ClassVar, Sequence
 from ..exceptions import UnsupportedConstraintError
 from ..metrics import Metrics, compute_metrics
 from ..models import Constraint, Instance, Objective
+from .base import check_objective
 from .encoding import (
-    DISPATCH_RULES,
     Encoding,
     FastEvaluator,
     decode,
     dispatch_encoding,
+    dispatch_rules,
     random_encoding,
     smart_random_encoding,
 )
@@ -175,6 +176,8 @@ class NSGA2Scheduler:
             raise ValueError("当前 NSGA-II 实现支持恰好两个目标。")
         if objective_tuple[0] == objective_tuple[1]:
             raise ValueError("多目标优化需要两个不同的目标。")
+        for objective in objective_tuple:
+            check_objective(instance, objective)
         population_size = int(parameters.get("population_size", 50))
         generations = int(parameters.get("generations", 150))
         if population_size < 2:
@@ -192,11 +195,8 @@ class NSGA2Scheduler:
             return cached
 
         initial: list[Encoding] = []
-        for rule in DISPATCH_RULES:
-            try:
-                initial.append(dispatch_encoding(instance, rule))
-            except Exception:  # pragma: no cover
-                pass
+        for rule in dispatch_rules(instance):
+            initial.append(dispatch_encoding(instance, rule))
         while len(initial) < population_size:
             if len(initial) % 2 == 0:
                 initial.append(smart_random_encoding(instance, rng))
@@ -218,6 +218,8 @@ class NSGA2Scheduler:
                 break
             offspring: list[_Individual] = []
             while len(offspring) < population_size:
+                if time.perf_counter() - started >= time_limit:
+                    break
                 parent_a = self._tournament(population, rng)
                 parent_b = self._tournament(population, rng)
                 if rng.random() < 0.9:
@@ -262,19 +264,16 @@ class NSGA2Scheduler:
             if time.perf_counter() - started >= time_limit:
                 break
 
-        fronts = _fast_non_dominated_sort(population)
+        # 二维最小化。按第一目标升序扫描历史解，第二目标严格刷新才非支配。
         unique: dict[tuple[float, ...], ParetoSolution] = {}
-        for individual in fronts[0]:
-            values = cache[individual.encoding]
-            key = tuple(round(value, 8) for value in values)
-            if key not in unique:
-                schedule = decode(instance, individual.encoding)
-                metrics = compute_metrics(instance, schedule)
-                unique[key] = ParetoSolution(
-                    encoding=individual.encoding,
-                    schedule=schedule,
-                    metrics=metrics,
-                    objective_values=values,
+        best_y = float("inf")
+        for encoding, values in sorted(cache.items(), key=lambda pair: pair[1]):
+            if values[1] < best_y:
+                best_y = values[1]
+                schedule = decode(instance, encoding)
+                unique[values] = ParetoSolution(
+                    encoding=encoding, schedule=schedule,
+                    metrics=compute_metrics(instance, schedule), objective_values=values,
                 )
         front = tuple(
             sorted(

@@ -1,7 +1,7 @@
 {
   "name": "benchmark-report",
   "datasets": ["case1", "case2", "ft06", "mk01"],
-  "algorithms": ["FCFS", "SPT", "LPT", "EDD", "MWKR", "CP-SAT", "GA", "SA", "TS", "Hybrid GA+TS"],
+  "algorithms": ["FCFS", "SPT", "LPT", "MWKR", "CP-SAT", "GA", "SA", "TS", "Hybrid GA+TS"],
   "objective": "makespan",
   "time_limit": 3.0,
   "seeds": [0, 1, 2],

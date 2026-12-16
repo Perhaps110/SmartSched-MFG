@@ -21,7 +21,7 @@ from ...dataio import (
 )
 from ...generator import random_instance
 from ..components import callout, page_header, section_label
-from ..state import current_instance, set_instance
+from ..state import current_instance, navigate, set_instance
 
 
 def _flash(message: str) -> None:
@@ -42,7 +42,7 @@ def render() -> None:
         ],
     )
     callout(
-        "图片来源与许可：内置基准实例来自 ScheduleOpt/benchmarks，原始数据为 "
+        "数据来源与许可：内置基准实例来自 ScheduleOpt/benchmarks，原始数据为 "
         "<a href='https://github.com/ScheduleOpt/benchmarks' target='_blank'>CC-BY-SA-4.0</a>；"
         "项目代码为 MIT。基准实例本身没有改动，来源、提交号和已知最优值记录在 "
         "<code>datasets/benchmarks/manifest.json</code>。",
@@ -122,7 +122,7 @@ def render() -> None:
                         )
                     elif suffix == ".xlsx":
                         with tempfile.TemporaryDirectory() as directory:
-                            path = Path(directory) / uploaded.name
+                            path = Path(directory) / "upload.xlsx"
                             path.write_bytes(uploaded.getvalue())
                             loaded = load_excel(path)
                     else:  # pragma: no cover - uploader filters types
@@ -264,14 +264,8 @@ def render() -> None:
         st.caption("订单属性 → 订单管理；设备/停机/换型 → 设备管理；工序与设备选择 → 工艺路线。")
         c1, c2, c3 = st.columns(3)
         with c1:
-            if st.button("打开订单管理 →"):
-                st.session_state["nav"] = "订单管理"
-                st.rerun()
+            st.button("打开订单管理 →", on_click=navigate, args=("订单管理",))
         with c2:
-            if st.button("打开设备管理 →"):
-                st.session_state["nav"] = "设备管理"
-                st.rerun()
+            st.button("打开设备管理 →", on_click=navigate, args=("设备管理",))
         with c3:
-            if st.button("打开工艺路线 →"):
-                st.session_state["nav"] = "工艺路线"
-                st.rerun()
+            st.button("打开工艺路线 →", on_click=navigate, args=("工艺路线",))

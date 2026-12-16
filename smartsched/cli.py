@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from .logging_utils import configure_logging, get_logger
 from .models import Objective
 from .scheduling.nsga2 import NSGA2Scheduler
 from .scheduling.registry import ALGORITHM_SPECS, create_algorithm
-from .validator import validate_schedule
+from .validator import validate_result
 
 logger = get_logger(__name__)
 
@@ -57,7 +58,8 @@ def _result_payload(result, instance, validation) -> dict[str, Any]:
         "status": result.status,
         "proven_optimal": result.proven_optimal,
         "runtime_seconds": result.runtime_seconds,
-        "metrics": result.metrics.summary(),
+        "metrics": result.metrics.audit_values(),
+        "history": [asdict(point) for point in result.history],
         "parameters": dict(result.parameters),
         "solver_metadata": dict(result.solver_metadata),
         "validation": {
@@ -117,7 +119,11 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         seed=args.seed,
         **params,
     )
-    validation = validate_schedule(instance, result.schedule)
+    validation = validate_result(
+        instance, result.schedule, objective=result.objective,
+        claimed_value=result.objective_value, metrics_summary=result.metrics.audit_values()
+    )
+    validation.raise_for_errors()
     logger.info(
         "solve algorithm=%s instance=%s objective=%s value=%s status=%s runtime=%.4fs",
         result.algorithm,
@@ -139,13 +145,13 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     print(f"实例: {instance.name}")
     print(f"状态: {result.status} (proven_optimal={result.proven_optimal})")
     print(f"目标: {result.objective.value} = {result.objective_value:g}")
+    if "relative_gap" in result.solver_metadata:
+        meta = result.solver_metadata
+        print(f"下界: {meta['best_bound']:g}  实际差距: {meta['relative_gap']:.3%}"
+              f"  终止依据: {meta['stop_reason']}")
     print(f"最大完工时间: {result.metrics.makespan}")
     print(f"求解时间: {result.runtime_seconds:.6f} s")
     print(f"可行性: {validation.is_feasible}")
-    if not validation.is_feasible:
-        for issue in validation.issues[:5]:
-            print(f"  - [{issue.code}] {issue.message}", file=sys.stderr)
-        return 1
     return 0
 
 
@@ -164,6 +170,10 @@ def _cmd_pareto(args: argparse.Namespace) -> int:
         f"NSGA-II objectives={[objective.value for objective in result.objectives]} "
         f"front_size={len(result.front)} runtime={result.runtime_seconds:.3f}s"
     )
+    for point in result.front:
+        for obj, value in zip(result.objectives, point.objective_values):
+            validate_result(instance, point.schedule, objective=obj, claimed_value=value,
+                            metrics_summary=point.metrics.audit_values()).raise_for_errors()
     for row in result.front_summary():
         print(json.dumps(row, ensure_ascii=False))
     if args.result_json:
@@ -204,8 +214,9 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     """Validate a schedule exported by the CLI (JSON schedule file)."""
     instance = _resolve_instance(args.instance)
     data = json.loads(Path(args.schedule_json).read_text(encoding="utf-8"))
-    if "schedule" in data:
-        data = data["schedule"]
+    payload = data if isinstance(data, dict) else {}
+    if payload:
+        data = payload["schedule"]
     from .models import Schedule, ScheduleEntry
 
     entries = tuple(
@@ -213,13 +224,19 @@ def _cmd_validate(args: argparse.Namespace) -> int:
             operation_id=item["operation_id"],
             job_id=item["job_id"],
             machine_id=item["machine_id"],
-            start=int(item["start"]),
-            end=int(item["end"]),
-            processing_time=int(item["processing_time"]),
+            start=item["start"],
+            end=item["end"],
+            processing_time=item["processing_time"],
         )
         for item in data
     )
-    report = validate_schedule(instance, Schedule(entries))
+    report = validate_result(instance, Schedule(entries),
+        objective=Objective(payload["objective"]) if "objective" in payload else None,
+        claimed_value=payload.get("objective_value"), metrics_summary=payload.get("metrics"))
+    if payload.get("algorithm") == "CP-SAT" and payload.get("proven_optimal"):
+        meta = payload.get("solver_metadata", {})
+        if meta.get("best_bound") != payload.get("objective_value") or meta.get("relative_gap") != 0:
+            raise ValueError("最优性声明与导出的目标和下界不一致")
     print(f"可行性: {report.is_feasible}")
     for issue in report.issues:
         print(f"[{issue.code}] {issue.message}")

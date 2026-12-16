@@ -23,30 +23,23 @@ def render() -> None:
     page_header(
         "Rolling horizon",
         "动态调度仿真",
-        "内置案例3：6 个基线订单、3 台设备。决策时刻冻结所有已开工工序（含在制），"
-        "再插入故障窗口和紧急订单，对剩余工序重新求解。",
-        chips=[
-            ("非抢占式", "warn"),
-            ("冻结在制", "ok"),
-            ("故障 + 插单", ""),
-        ],
+        "观察维修、加急订单对交付和在制品的影响。每次试验都从相同的 MWKR 基线出发，不改动当前工作区。",
+        chips=[("案例 3", ""), ("6 张订单", ""), ("3 台设备", "")],
     )
-    callout(
-        "<b>处理规则：</b>开工时间 < 决策时刻的工序冻结；正在加工的工序按原设备原时间做完，"
-        "不拆分、不抢占；若故障窗口与在制工序冲突，维修窗口顺延且保留维修时长。"
-        "未开工工序只能在决策时刻之后重新安排。",
+    policy = st.selectbox(
+        "维修策略",
+        options=["resume", "shift"],
+        format_func=lambda key: {"resume": "突发停机 · 原机续做", "shift": "延迟维修 · 在制做完"}[key],
+        key="dyn_policy",
     )
-    callout(
-        "本页固定使用内置动态案例3做可复现演示，不会修改「订单管理」中的当前实例。"
-    )
-
     c1, c2, c3, c4 = st.columns([1, 1, 1, 1])
     with c1:
         decision_time = st.number_input(
             "决策时刻（分钟）",
             min_value=0,
             max_value=120,
-            value=template.decision_time,
+            value=13,
+            help="t=12 正好落在 D3-01 开始边界。t=13 可以观察在制工序被打断。",
             step=1,
             key="dyn_decision",
         )
@@ -97,6 +90,45 @@ def render() -> None:
             key="dyn_seed",
         )
 
+    active = next(
+        (
+            e
+            for e in base_result.schedule.entries
+            if e.machine_id == machine_id and e.start < decision_time < e.end
+        ),
+        None,
+    )
+    if not failure_duration:
+        callout("维修时长为 0，本次试验不插入故障。")
+    elif active:
+        if policy == "resume":
+            callout(
+                f"<b>{machine_id} · {active.operation_id}</b>　已完成 {decision_time - active.start} 分钟，"
+                f"立即停机 {failure_duration} 分钟，预计在 t={decision_time + failure_duration}"
+                f" 原机续做剩余 {active.end - decision_time} 分钟。"
+            )
+        else:
+            callout(
+                f"<b>{machine_id} · {active.operation_id}</b>　按原计划加工至 t={active.end}，"
+                f"维修顺延至 [{active.end}, {active.end + failure_duration})。"
+            )
+    else:
+        callout(
+            f"<b>{machine_id}</b>　在 t={decision_time} 无需打断工序。"
+            f"维修窗口 [{decision_time}, {decision_time + failure_duration})。"
+        )
+    params = collect_algorithm_params(dynamic_algorithm)
+    settings = (
+        decision_time,
+        machine_id,
+        failure_duration,
+        include_urgent,
+        dynamic_algorithm,
+        policy,
+        st.session_state["dyn_time_limit"],
+        st.session_state["dyn_seed"],
+        params,
+    )
     if st.button("执行滚动重调度", type="primary", key="run_dynamic"):
         try:
             breakdowns = (
@@ -112,7 +144,6 @@ def render() -> None:
                 else []
             )
             urgent = [template.urgent_job] if include_urgent else []
-            params = collect_algorithm_params(dynamic_algorithm)
             solver = create_algorithm(dynamic_algorithm)
             with st.spinner("正在冻结历史、更新事件并重调度…"):
                 result = reschedule(
@@ -125,6 +156,8 @@ def render() -> None:
                     seed=int(st.session_state["dyn_seed"]),
                     breakdowns=breakdowns,
                     urgent_jobs=urgent,
+                    policy=policy,
+                    parameters=params,
                 )
             st.session_state["dynamic_result"] = {
                 "result": result,
@@ -132,12 +165,16 @@ def render() -> None:
                 "base_instance": base_instance,
                 "algorithm": dynamic_algorithm,
                 "params": params,
+                "settings": settings,
             }
-            st.success("滚动重调度完成，冻结工序未移动，结果已通过独立验证。")
+            st.success("重调度完成，已核对历史记录、设备约束与累计加工时长。")
         except Exception as exc:
             st.error(f"动态重调度失败：{type(exc).__name__}: {exc}")
 
     stored = st.session_state.get("dynamic_result")
+    if stored and stored.get("settings") != settings:
+        st.info("参数已更改，请重新执行以查看新方案。")
+        stored = None
     section_label("01", "初始计划", "MWKR 生成的滚动基线")
     plotly_chart(
         gantt_figure(
@@ -157,13 +194,18 @@ def render() -> None:
             "重调度结果",
             f"{stored['algorithm']} · 决策时刻 {result.decision_time}",
         )
+        comparison_note = (
+            "新增订单改变了统计分母，不能据此单独衡量求解器优劣。"
+            if result.urgent_job_ids
+            else "重排前后订单集合相同。"
+        )
         callout(
             f"原计划（{base_instance.num_jobs} 单）→ 重调度后"
-            f"（{result.effective_instance.num_jobs} 单，含紧急订单）："
+            f"（{result.effective_instance.num_jobs} 单）："
             f"makespan {base_metrics.makespan} → <b>{page_metrics.makespan}</b> min；"
             f"总拖期 {base_metrics.total_tardiness} → <b>{page_metrics.total_tardiness}</b> min；"
             f"准时率 {base_metrics.on_time_rate:.1%} → <b>{page_metrics.on_time_rate:.1%}</b>。"
-            "两项比率的分母不同，比较时请注意新增订单。",
+            f"{comparison_note}",
         )
         kpi_grid(
             [
@@ -188,7 +230,7 @@ def render() -> None:
                     "label": "冻结工序",
                     "value": f"{len(result.frozen_operation_ids)}",
                     "unit": "道",
-                    "caption": "已完成 + 在制，禁止移动",
+                    "caption": "原区间不变的已开工工序",
                 },
                 {
                     "label": "紧急订单",
@@ -198,6 +240,13 @@ def render() -> None:
                 },
             ]
         )
+        parts = result.schedule.entry_by_operation()
+        for parent, ids in result.fragments.items():
+            timeline = " → ".join(f"[{parts[i].start}, {parts[i].end})" for i in ids)
+            st.caption(
+                f"续做记录 · {parent}　{parts[parent].machine_id}　{timeline}　"
+                f"累计加工 {sum(parts[i].duration for i in ids)} 分钟"
+            )
         tab_after, tab_compare = st.tabs(["重调度后（冻结工序半透明）", "初始计划核对"])
         with tab_after:
             plotly_chart(
@@ -219,7 +268,7 @@ def render() -> None:
                 ),
                 key="dynamic_compare_gantt",
             )
-        section_label("03", "冻结与事件", "独立验证器核对未移动")
+        section_label("03", "冻结与事件", "以下工序保留原区间，故障拆分片段单独列示")
         frozen_by_id = base.schedule.entry_by_operation()
         st.dataframe(
             [
@@ -228,11 +277,7 @@ def render() -> None:
                     "设备": frozen_by_id[operation_id].machine_id,
                     "开始": frozen_by_id[operation_id].start,
                     "结束": frozen_by_id[operation_id].end,
-                    "状态": (
-                        "已完成"
-                        if frozen_by_id[operation_id].end <= result.decision_time
-                        else "在制"
-                    ),
+                    "状态": ("已完成" if frozen_by_id[operation_id].end <= result.decision_time else "在制"),
                 }
                 for operation_id in result.frozen_operation_ids
             ],
@@ -242,15 +287,13 @@ def render() -> None:
         if result.breakdowns:
             st.caption(
                 "实际生效的故障窗口："
-                + "；".join(
-                    f"{item.machine_id} [{item.start}, {item.end})"
-                    for item in result.breakdowns
-                )
+                + "；".join(f"{item.machine_id} [{item.start}, {item.end})" for item in result.breakdowns)
                 + "。这是故障处理规则作用于冻结历史后的结果。"
             )
         st.caption(result.policy)
         if result.solver_result is not None:
-            with st.expander("重调度求解器元数据"):
+            with st.expander("剩余工序的求解记录"):
+                st.caption("状态及下界仅适用于剩余子问题，不代表整份计划已证明最优。")
                 st.json(
                     {
                         "algorithm": stored["algorithm"],
@@ -272,12 +315,9 @@ def render() -> None:
             ),
             key="dynamic_playback",
         )
-        st.caption(
-            "回放完全在浏览器端进行：实色为已完成，带描边为加工中，淡化且低透明度为未开始。"
-        )
+        st.caption("回放完全在浏览器端进行：实色为已完成，带描边为加工中，淡化且低透明度为未开始。")
     else:
         empty_state(
             "等待一次滚动重调度",
-            "设置决策时刻、故障设备与维修时长，选择重调度算法后点击运行。"
-            "当前页不会把初始计划当作动态结果。",
+            "设置决策时刻、故障设备与维修时长，选择重调度算法后点击运行。当前页不会把初始计划当作动态结果。",
         )

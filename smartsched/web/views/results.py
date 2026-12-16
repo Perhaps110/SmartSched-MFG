@@ -24,7 +24,7 @@ from ..components import (
     plotly_chart,
     section_label,
 )
-from ..state import baseline_result, current_instance
+from ..state import baseline_result, current_instance, navigate
 
 
 def _delta_row(
@@ -62,7 +62,7 @@ def _delta_row(
             return f"{value:+g}"
     return {
         "指标": label,
-        "EDD 基线": fmt(baseline),
+        "基线": fmt(baseline),
         "当前结果": fmt(current),
         "变化": fmt_delta(delta),
         "判断": direction,
@@ -95,6 +95,12 @@ def _render_single(instance, result) -> None:
         f"{result.objective.value} = {result.objective_value:g}。",
         tone="" if result.proven_optimal else "warn",
     )
+    if result.algorithm == "CP-SAT":
+        meta = result.solver_metadata
+        st.caption(
+            f"下界 {meta['best_bound']:g}  ·  相对差距 {meta['relative_gap']:.2%}  ·  "
+            f"停止原因 {meta['stop_reason']}  ·  原始状态 {meta['status']}"
+        )
     kpi_grid(
         [
             {
@@ -112,11 +118,11 @@ def _render_single(instance, result) -> None:
             {
                 "label": "订单准时交付率",
                 "value": "—" if metrics.on_time_rate is None else f"{metrics.on_time_rate:.1%}",
-                "caption": f"{metrics.tardy_job_count} 个订单拖期",
+                "caption": f"{metrics.due_job_count} 单有交期，{metrics.tardy_job_count} 单拖期",
             },
             {
                 "label": "总拖期 / Tardiness",
-                "value": f"{metrics.total_tardiness}",
+                "value": str(metrics.total_tardiness) if metrics.due_job_count else "—",
                 "unit": "min",
                 "caption": "ΣT_j；加权口径单列计算",
             },
@@ -134,7 +140,7 @@ def _render_single(instance, result) -> None:
         ]
     )
 
-    section_label("01", "优化前后对比", "基线为 EDD 调度规则")
+    section_label("01", "优化前后对比", f"基线为 {baseline.algorithm} 调度规则")
     comparison_rows = [
             _delta_row("最大完工时间", baseline_metrics.makespan, metrics.makespan),
             _delta_row(
@@ -158,6 +164,8 @@ def _render_single(instance, result) -> None:
                 metrics.weighted_tardiness,
             ),
         ]
+    if not metrics.due_job_count:
+        comparison_rows = comparison_rows[:3]
     if metrics.on_time_rate is not None and baseline_metrics.on_time_rate is not None:
         comparison_rows.append(
             _delta_row(
@@ -205,7 +213,7 @@ def _render_single(instance, result) -> None:
     )
 
     section_label("02", "可交互甘特图", "悬停查看工序，滚轮缩放，拖动平移")
-    tab_after, tab_before = st.tabs(["优化后排程", "EDD 基线排程"])
+    tab_after, tab_before = st.tabs(["优化后排程", f"{baseline.algorithm} 基线排程"])
     with tab_after:
         plotly_chart(
             gantt_figure(instance, result.schedule, title="优化后排程 / Optimised"),
@@ -216,7 +224,7 @@ def _render_single(instance, result) -> None:
             gantt_figure(
                 instance,
                 baseline.schedule,
-                title="优化前 · EDD 基线 / Baseline",
+                title=f"优化前 · {baseline.algorithm} 基线 / Baseline",
             ),
             key="results_gantt_before",
         )
@@ -256,7 +264,10 @@ def _render_single(instance, result) -> None:
             {
                 "设备": machine.id,
                 "加工时间": metrics.processing_time_by_machine[machine.id],
-                "空闲时间": metrics.idle_time_by_machine[machine.id],
+                "日历空闲": metrics.idle_time_by_machine[machine.id],
+                "可用工时": metrics.available_time_by_machine[machine.id],
+                "可用空闲": metrics.available_idle_by_machine[machine.id],
+                "可用利用率": metrics.available_utilization_by_machine[machine.id],
                 "利用率": f"{metrics.utilization_by_machine[machine.id]:.1%}",
             }
             for machine in instance.machines
@@ -270,7 +281,10 @@ def _render_single(instance, result) -> None:
     with left:
         plotly_chart(convergence_figure(result), key="results_convergence")
     with right:
-        plotly_chart(delivery_figure(instance, metrics), key="results_delivery")
+        if metrics.due_job_count:
+            plotly_chart(delivery_figure(instance, metrics), key="results_delivery")
+        else:
+            st.info("没有交期，无法分析交付表现。")
     left, right = st.columns([1, 1])
     with left:
         plotly_chart(wip_figure(instance, result.schedule), key="results_wip")
@@ -300,7 +314,7 @@ def _render_single(instance, result) -> None:
                 },
                 {
                     "指标": "加权总拖期",
-                    "值": metrics.weighted_tardiness,
+                    "值": metrics.weighted_tardiness if metrics.due_job_count else None,
                     "口径": "Σ priority_j · T_j",
                 },
                 {
@@ -414,9 +428,7 @@ def render() -> None:
             "暂无结果",
             "先在「算法运行」中求解一个实例。分析页不会伪造数据，也不会用占位图代替真实排程。",
         )
-        if st.button("前往算法运行 →"):
-            st.session_state["nav"] = "算法运行"
-            st.rerun()
+        st.button("前往算法运行 →", on_click=navigate, args=("算法运行",))
         return
     if result is not None:
         _render_single(instance, result)

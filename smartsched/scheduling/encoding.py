@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import random
+import time
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
@@ -545,6 +546,11 @@ def evaluate(
     return schedule, metrics, metrics.objective_value(objective)
 
 
+def dispatch_rules(instance: Instance) -> tuple[str, ...]:
+    """不在无交期的基准上用隐式平局代替 EDD。"""
+    return tuple(r for r in DISPATCH_RULES if r != "EDD" or instance.due_dates_present)
+
+
 def dispatch_encoding(instance: Instance, rule: str) -> Encoding:
     """Build a priority-list chromosome for one of the classic rules.
 
@@ -553,6 +559,8 @@ def dispatch_encoding(instance: Instance, rule: str) -> Encoding:
     a transparent, reproducible v1 interpretation; it is *not* a claim that
     the rule uses machine congestion when ranking jobs.
     """
+    if rule == "EDD" and not instance.due_dates_present:
+        raise ValueError("EDD 需要所有订单都有交期。")
     if rule not in DISPATCH_RULES:
         raise ValueError(f"未知调度规则 {rule!r}，可选 {DISPATCH_RULES}。")
     machines = tuple(op.fastest_machine for op in flatten_operations(instance))
@@ -601,26 +609,95 @@ def dispatch_encoding(instance: Instance, rule: str) -> Encoding:
     return Encoding(os=tuple(os_labels), machines=machines)
 
 
-def best_dispatch_encoding(
-    instance: Instance, objective: Objective
-) -> tuple[Encoding, float]:
-    """Evaluate all classic rules and return the best constructive start.
+class SearchBudget:
+    """统一记录候选评价次数。固定次数时关闭缓存，使重复候选同样消耗预算。"""
 
-    This is a standard multi-start initialisation, not a hard-coded solution:
-    every candidate is decoded and measured by the same evaluator.
-    """
-    evaluator = FastEvaluator(instance)
-    best_encoding: Encoding | None = None
-    best_value = math.inf
-    for rule in DISPATCH_RULES:
+    def __init__(
+        self,
+        instance: Instance,
+        objective: Objective,
+        started: float,
+        time_limit: float,
+        max_evaluations: int | None,
+    ) -> None:
+        if max_evaluations is not None and (type(max_evaluations) is not int or max_evaluations < 1):
+            raise ValueError("max_evaluations 必须是正整数。")
+        if not time_limit > 0:
+            raise ValueError("time_limit 必须为正数。")
+        self.evaluator = FastEvaluator(instance)
+        self.objective = objective
+        self.deadline = started + time_limit
+        self.limit = max_evaluations
+        self.count = 0
+        self.phase = "initial"
+        self.phases: dict[str, int] = {}
+        self.cache: dict[Encoding, float] = {}
+
+    @property
+    def stopped(self) -> bool:
+        # 初次评价必须产出一个可行解。墙钟时限无法中断单次解码。
+        return (self.limit is not None and self.count >= self.limit) or (
+            self.count > 0 and time.perf_counter() >= self.deadline
+        )
+
+    def evaluate(self, encoding: Encoding) -> float:
+        if self.limit is not None and self.count >= self.limit:
+            raise RuntimeError("候选评价次数已达到上限")
+        if encoding in self.cache:
+            return self.cache[encoding]
+        value = self.evaluator.evaluate_objective(encoding, self.objective)
+        self.count += 1
+        self.phases[self.phase] = self.phases.get(self.phase, 0) + 1
+        if self.limit is None:
+            self.cache[encoding] = value
+        return value
+
+    def metadata(self, fallback: str) -> dict:
+        reason = fallback
+        if self.limit is not None and self.count >= self.limit:
+            reason = "max_evaluations"
+        elif self.stopped:
+            reason = "time_limit"
+        return {
+            "evaluations": self.count,
+            "phase_evaluations": dict(self.phases),
+            "max_evaluations": self.limit,
+            "stop_reason": reason,
+        }
+
+
+def best_dispatch_encoding(
+    instance: Instance,
+    objective: Objective,
+    *,
+    budget: SearchBudget | None = None,
+) -> tuple[Encoding, float]:
+    """逐一评价可用派工规则，初始化开销计入搜索预算。"""
+    search = budget or SearchBudget(instance, objective, time.perf_counter(), math.inf, None)
+    options = []
+    for rule in dispatch_rules(instance):
+        if search.stopped:
+            break
         encoding = dispatch_encoding(instance, rule)
-        value = evaluator.evaluate_objective(encoding, objective)
-        if value < best_value:
-            best_value = value
-            best_encoding = encoding
-    if best_encoding is None:  # pragma: no cover
-        raise EncodingError("没有可用的调度规则初始解。")
-    return best_encoding, float(best_value)
+        options.append((encoding, search.evaluate(encoding)))
+    return min(options, key=lambda x: x[1])
+
+
+def initial_population(
+    instance: Instance, rng: random.Random, size: int, budget: SearchBudget
+) -> list[tuple[Encoding, float]]:
+    """以规则和随机编码混合初始化。极小预算也能返回已评过的候选。"""
+    population = []
+    for rule in dispatch_rules(instance):
+        if budget.stopped:
+            break
+        candidate = dispatch_encoding(instance, rule)
+        population.append((candidate, budget.evaluate(candidate)))
+    while len(population) < size and not budget.stopped:
+        generator = smart_random_encoding if len(population) % 2 == 0 else random_encoding
+        candidate = generator(instance, rng)
+        population.append((candidate, budget.evaluate(candidate)))
+    return sorted(population, key=lambda x: x[1])[:size]
 
 
 def random_encoding(instance: Instance, rng: random.Random) -> Encoding:

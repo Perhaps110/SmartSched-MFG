@@ -1,0 +1,17 @@
+{
+  "name": "fixed-evaluations",
+  "datasets": ["case1", "case2", "ft06", "mk01"],
+  "algorithms": ["GA", "SA", "TS", "Hybrid GA+TS"],
+  "objective": "makespan",
+  "max_evaluations": 300,
+  "time_limit": 30.0,
+  "seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+            15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29],
+  "validate": true,
+  "parameters": {
+    "GA": {"population_size": 30, "generations": 500},
+    "SA": {"iterations": 500},
+    "TS": {"iterations": 500},
+    "Hybrid GA+TS": {"population_size": 30, "generations": 500, "ts_iterations": 500}
+  }
+}

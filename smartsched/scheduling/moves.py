@@ -108,7 +108,11 @@ def extract_critical_path(
     *,
     active: bool = True,
 ) -> tuple[list[int], list[list[int]], float]:
-    """Extract a critical path and machine critical blocks from a decoded schedule.
+    """Trace a tight predecessor chain from an objective-selected terminal job.
+
+    Under machine calendars the chain stops at a waiting gap. This traces a
+    critical suffix for makespan. For additive objectives the choice of one
+    terminal job is a neighbourhood heuristic, not a sensitivity certificate.
 
     Returns ``(critical_ops, blocks, objective_value)``, where ``critical_ops``
     is ordered from start to terminal operation and ``blocks`` groups consecutive
@@ -183,26 +187,18 @@ def extract_critical_path(
             m_ready = evaluator.machine_avail_from[m_idx] + gap
 
         curr_start = starts[curr]
-        if j_pred != -1 and m_pred != -1:
-            # Prefer exact tight match; if downtime shifted start, follow later predecessor
-            if m_ready == curr_start and j_ready < curr_start:
-                curr = m_pred
-            elif j_ready == curr_start and m_ready < curr_start:
-                curr = j_pred
-            else:
-                curr = m_pred if m_ready >= j_ready else j_pred
-        elif m_pred != -1 and m_ready >= j_ready:
+        # 停机、释放或设备日历造成等待时，松弛的前驱不属于这条紧链。
+        if m_pred != -1 and m_ready == curr_start:
             curr = m_pred
-        elif j_pred != -1:
+        elif j_pred != -1 and j_ready == curr_start:
             curr = j_pred
         else:
-            curr = -1
+            break
 
     critical_ops = list(reversed(path_rev))
     blocks: list[list[int]] = []
     for op in critical_ops:
-        m_idx = layout.machine_indices[op]
-        if not blocks or layout.machine_indices[blocks[-1][0]] != m_idx:
+        if not blocks or mach_pred[op] != blocks[-1][-1]:
             blocks.append([op])
         else:
             blocks[-1].append(op)
@@ -217,7 +213,12 @@ def critical_neighbors(
     max_moves: int = 120,
     active: bool = True,
 ) -> list[tuple[Encoding, tuple[Any, ...], tuple[Any, ...], str]]:
-    """Generate deterministic N5/N6 critical-block and FJSP machine-reassignment moves."""
+    """Generate N5/N6-inspired OS edits and FJSP reassignment moves.
+
+    OS labels denote successive job occurrences. Insertion decoding may
+    repair their machine order, so these moves are not the exact graph
+    neighbourhoods of the classical job-shop literature.
+    """
     critical_ops, blocks, _ = extract_critical_path(
         evaluator, encoding, objective, active=active
     )

@@ -8,7 +8,7 @@ from ...models import Objective
 from ...scheduling.base import capability_label
 from ...scheduling.nsga2 import NSGA2Scheduler
 from ...scheduling.registry import ALGORITHM_SPECS, create_algorithm
-from ...validator import validate_schedule
+from ...validator import validate_result
 from ...visualization import convergence_figure, gantt_figure, pareto_front_figure
 from ..components import (
     callout,
@@ -19,12 +19,15 @@ from ..components import (
     plotly_chart,
     section_label,
 )
-from ..state import current_instance, get_config
+from ..state import current_instance, get_config, navigate
 from .params import collect_algorithm_params
 
 
 def _validate_then_store_single(instance, algorithm_name: str, result) -> None:
-    report = validate_schedule(instance, result.schedule)
+    report = validate_result(
+        instance, result.schedule, objective=result.objective,
+        claimed_value=result.objective_value, metrics_summary=result.metrics.audit_values(),
+    )
     if not report.is_feasible:
         raise RuntimeError(
             "求解结果未通过独立验证器："
@@ -107,12 +110,13 @@ def render() -> None:
                         **params,
                     )
                     for solution in result.front:
-                        report = validate_schedule(instance, solution.schedule)
-                        if not report.is_feasible:
-                            raise RuntimeError(
-                                "Pareto 解未通过独立验证器："
-                                + report.issues[0].message
+                        for target, value in zip(objectives, solution.objective_values, strict=True):
+                            report = validate_result(
+                                instance, solution.schedule, objective=target,
+                                claimed_value=value, metrics_summary=solution.metrics.audit_values(),
                             )
+                            if not report.is_feasible:
+                                raise RuntimeError("Pareto 解未通过独立验证器：" + report.issues[0].message)
                     st.session_state["pareto_result"] = result
                     st.session_state["result"] = None
                     st.session_state["validation_report"] = None
@@ -142,6 +146,12 @@ def render() -> None:
             f"{chip(f'{result.runtime_seconds:.3f} s', '')}",
             unsafe_allow_html=True,
         )
+        if result.algorithm == "CP-SAT":
+            meta = result.solver_metadata
+            st.caption(
+                f"下界 {meta['best_bound']:g}  ·  相对差距 {meta['relative_gap']:.2%}  ·  "
+                f"停止原因 {meta['stop_reason']}  ·  原始状态 {meta['status']}"
+            )
         kpi_grid(
             [
                 {
@@ -157,7 +167,7 @@ def render() -> None:
                 },
                 {
                     "label": "总拖期",
-                    "value": f"{metrics.total_tardiness}",
+                    "value": str(metrics.total_tardiness) if metrics.due_job_count else "—",
                     "unit": "min",
                     "caption": "所有订单拖期之和",
                 },
@@ -194,9 +204,7 @@ def render() -> None:
                     },
                     expanded=True,
                 )
-        if st.button("进入完整结果分析 →"):
-            st.session_state["nav"] = "结果分析"
-            st.rerun()
+        st.button("进入完整结果分析 →", on_click=navigate, args=("结果分析",))
     elif pareto is not None:
         st.markdown(
             f"{chip('NSGA-II', 'dark')} {chip(f'front {len(pareto.front)} 个解', 'ok')} "
@@ -213,9 +221,7 @@ def render() -> None:
             width="stretch",
             hide_index=True,
         )
-        if st.button("进入结果分析查看 Pareto 解 →"):
-            st.session_state["nav"] = "结果分析"
-            st.rerun()
+        st.button("进入结果分析查看 Pareto 解 →", on_click=navigate, args=("结果分析",))
     else:
         empty_state(
             "尚未运行",

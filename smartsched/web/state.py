@@ -8,6 +8,7 @@ from ..cases import case2_instance
 from ..models import Instance, Objective
 from ..results import SolveResult
 from ..scheduling.dispatch import DispatchRuleScheduler
+from ..validator import validate_result
 
 NAVIGATION = [
     "生产概览",
@@ -51,7 +52,27 @@ def initialize_state() -> None:
         st.session_state.setdefault(key, value)
 
 
+def navigate(page: str) -> None:
+    """Switch navigation in a callback, before Streamlit instantiates the sidebar."""
+    st.session_state["nav"] = page
+
+
+def objective_options(has_due: bool) -> list[str]:
+    return [
+        item.value for item in Objective
+        if has_due or item in (Objective.MAKESPAN, Objective.TOTAL_COMPLETION)
+    ]
+
+
 def set_instance(instance: Instance, origin: str) -> None:
+    config = get_config()
+    if not instance.due_dates_present:
+        if config["algorithm"] == "EDD":
+            config["algorithm"] = "MWKR"
+        options = objective_options(False)
+        if config["objective_value"] not in options:
+            config["objective_value"] = Objective.MAKESPAN.value
+        config["secondary_objective"] = next(o for o in options if o != config["objective_value"])
     st.session_state["instance"] = instance
     st.session_state["instance_origin"] = origin
     st.session_state["data_revision"] = int(st.session_state.get("data_revision", 0)) + 1
@@ -77,12 +98,16 @@ def instance_id() -> tuple:
 
 
 def baseline_result() -> SolveResult:
-    """EDD baseline cached per instance identity."""
+    """Use EDD for dated orders and MWKR when any due date is missing."""
     instance = current_instance()
     baseline = st.session_state.get("baseline")
     key = (id(instance), instance.name)
     if baseline is None or st.session_state.get("baseline_instance_id") != key:
-        baseline = DispatchRuleScheduler("EDD").solve(instance)
+        baseline = DispatchRuleScheduler("EDD" if instance.due_dates_present else "MWKR").solve(instance)
+        validate_result(
+            instance, baseline.schedule, objective=baseline.objective,
+            claimed_value=baseline.objective_value, metrics_summary=baseline.metrics.audit_values(),
+        ).raise_for_errors()
         st.session_state["baseline"] = baseline
         st.session_state["baseline_instance_id"] = key
     return baseline

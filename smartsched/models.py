@@ -157,6 +157,8 @@ class Job:
     release_time: int = 0
     due_date: int | None = None
     priority: int = 1
+    # 滚动调度会推迟剩余任务的可开工时刻，但保留接单时承诺的交期。
+    original_release_time: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -179,10 +181,13 @@ class Job:
             raise InstanceError("工件释放时间不能为负数。")
         if not isinstance(self.priority, int) or self.priority < 1:
             raise InstanceError("工件优先级必须是不小于 1 的整数。")
+        origin = self.original_release_time
+        if origin is not None and (type(origin) is not int or not 0 <= origin <= self.release_time):
+            raise InstanceError("原订单释放时间必须在 0 和实际释放时间之间。")
         if self.due_date is not None:
             if not isinstance(self.due_date, int):
                 raise InstanceError("交货期必须是整数或 None。")
-            if self.due_date < self.release_time:
+            if self.due_date < (self.release_time if origin is None else origin):
                 raise InstanceError(
                     f"工件 {self.id} 的交货期早于释放时间，数据不合理。"
                 )
@@ -348,6 +353,8 @@ class Instance:
                     "id": job.id,
                     "name": job.name,
                     "release_time": job.release_time,
+                    **({"original_release_time": job.original_release_time}
+                       if job.original_release_time is not None else {}),
                     "due_date": job.due_date,
                     "priority": job.priority,
                     "operations": [

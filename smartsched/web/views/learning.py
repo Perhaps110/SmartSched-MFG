@@ -14,7 +14,9 @@ from ...scheduling.registry import ALGORITHM_SPECS
 from ..components import callout, page_header, section_label
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DOCS = PROJECT_ROOT / "docs"
+DOCS = Path(__file__).resolve().parents[2] / "resources" / "docs"
+if not DOCS.is_dir():
+    DOCS = PROJECT_ROOT / "docs"
 
 
 DOCS_BY_FILE = {

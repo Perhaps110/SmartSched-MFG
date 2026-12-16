@@ -10,14 +10,13 @@ from typing import Any, ClassVar
 from ..metrics import compute_metrics
 from ..models import Constraint, Instance, Objective
 from ..results import HistoryPoint, SolveResult
-from .base import BaseScheduler
+from .base import BaseScheduler, check_objective
 from .encoding import (
-    DISPATCH_RULES,
     Encoding,
-    FastEvaluator,
+    SearchBudget,
     decode,
-    dispatch_encoding,
     flatten_operations,
+    initial_population,
     random_encoding,
     smart_random_encoding,
     validate_encoding,
@@ -57,12 +56,12 @@ def job_based_crossover(
     for position, label in enumerate(child_os):
         if label is None:
             child_os[position] = next(fill)
+    # 设备基因按工件连续存放，一次线性扫描即可完成遗传。
     child_machines = tuple(
-        parent_a.machines[index]
-        if instance.jobs[operation_job_index(instance, index)].id
-        in {instance.jobs[j].id for j in selected}
-        else parent_b.machines[index]
-        for index in range(instance.num_operations)
+        (parent_a if job_idx in selected else parent_b).machines[index]
+        for index, job_idx in enumerate(
+            j for j, job in enumerate(instance.jobs) for _ in job.operations
+        )
     )
     child = Encoding(tuple(child_os), child_machines)
     validate_encoding(instance, child)
@@ -141,6 +140,7 @@ class GeneticAlgorithmScheduler(BaseScheduler):
         **parameters: Any,
     ) -> SolveResult:
         self.assert_supported(instance)
+        check_objective(instance, objective)
         started = time.perf_counter()
         rng = random.Random(seed if seed is not None else 0)
         population_size = int(parameters.get("population_size", 50))
@@ -156,35 +156,16 @@ class GeneticAlgorithmScheduler(BaseScheduler):
         if not 0 <= crossover_rate <= 1 or not 0 <= mutation_rate <= 1:
             raise ValueError("交叉率与变异率必须在 [0, 1] 内。")
 
-        evaluator = FastEvaluator(instance)
-        cache: dict[Encoding, float] = {}
-
-        def fitness(encoding: Encoding) -> float:
-            cached = cache.get(encoding)
-            if cached is not None:
-                return cached
-            value = evaluator.evaluate_objective(encoding, objective)
-            cache[encoding] = value
-            return value
-
-        seed_encodings: list[Encoding] = []
-        for rule in DISPATCH_RULES:
-            try:
-                seed_encodings.append(dispatch_encoding(instance, rule))
-            except Exception:  # pragma: no cover - dispatch is always valid here
-                continue
-        if len(seed_encodings) > population_size:
-            seed_encodings = sorted(
-                seed_encodings, key=fitness
-            )[:population_size]
-        initial = list(seed_encodings)
-        while len(initial) < population_size:
-            if len(initial) % 2 == 0:
-                initial.append(smart_random_encoding(instance, rng))
-            else:
-                initial.append(random_encoding(instance, rng))
-        population = [_Individual(encoding, fitness(encoding)) for encoding in initial]
-        population.sort(key=lambda individual: individual.value)
+        if generations < 1 or tournament_size < 1 or stagnant_limit < 1:
+            raise ValueError("代数、锦标赛规模和停滞阈值必须为正数。")
+        if not 0 <= machine_mutation_rate <= 1 or not 0 <= elitism <= population_size:
+            raise ValueError("机器变异率或精英数量不合法。")
+        budget = SearchBudget(instance, objective, started, time_limit, parameters.get("max_evaluations"))
+        fitness = budget.evaluate
+        population = [
+            _Individual(enc, val)
+            for enc, val in initial_population(instance, rng, population_size, budget)
+        ]
         best = population[0]
         history: list[HistoryPoint] = [
             HistoryPoint(
@@ -198,10 +179,11 @@ class GeneticAlgorithmScheduler(BaseScheduler):
         stagnant = 0
 
         for generation in range(1, generations + 1):
-            if time.perf_counter() - started >= time_limit:
+            if budget.stopped:
                 break
             next_population: list[_Individual] = population[: max(0, elitism)]
-            while len(next_population) < population_size:
+            budget.phase = "offspring"
+            while len(next_population) < population_size and not budget.stopped:
                 parent_a = self._tournament(population, rng, tournament_size).encoding
                 parent_b = self._tournament(population, rng, tournament_size).encoding
                 if rng.random() < crossover_rate:
@@ -216,6 +198,8 @@ class GeneticAlgorithmScheduler(BaseScheduler):
                     machine_mutation_rate=machine_mutation_rate,
                 )
                 next_population.append(_Individual(child, fitness(child)))
+            if not next_population:
+                break
             population = sorted(
                 next_population, key=lambda individual: individual.value
             )[:population_size]
@@ -228,7 +212,10 @@ class GeneticAlgorithmScheduler(BaseScheduler):
                     # Refresh worst 20% to preserve diversity while keeping elites
                     refresh_count = max(1, population_size // 5)
                     keep = population_size - refresh_count
+                    budget.phase = "immigrant"
                     for r_idx in range(keep, population_size):
+                        if budget.stopped:
+                            break
                         immigrant = (
                             smart_random_encoding(instance, rng)
                             if r_idx % 2 == 0
@@ -249,7 +236,7 @@ class GeneticAlgorithmScheduler(BaseScheduler):
                     note="generation",
                 )
             )
-            if time.perf_counter() - started >= time_limit:
+            if budget.stopped:
                 break
 
         schedule = decode(instance, best.encoding)
@@ -277,11 +264,12 @@ class GeneticAlgorithmScheduler(BaseScheduler):
                 "tournament_size": tournament_size,
                 "elitism": elitism,
                 "time_limit": time_limit,
+                "max_evaluations": parameters.get("max_evaluations"),
                 "encoding": "operation sequence + per-operation machine gene",
             },
             solver_metadata={
                 "optimality_proven": False,
-                "evaluations": len(cache),
+                **budget.metadata("generations"),
                 "generations_completed": history[-1].step,
                 "note": "启发式算法；可行解不代表最优。",
             },

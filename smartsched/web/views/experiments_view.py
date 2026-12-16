@@ -10,7 +10,7 @@ from ...experiments import run_experiment, save_experiment
 from ...models import Objective
 from ...visualization import algorithm_comparison_figure
 from ..components import callout, empty_state, page_header, plotly_chart, section_label
-from ..state import current_instance
+from ..state import current_instance, objective_options
 from .params import (
     ALGORITHM_ORDER,
     PARAM_SPECS,
@@ -69,9 +69,7 @@ def render() -> None:
     page_header(
         "Fair comparison",
         "对比实验",
-        "同一实例、同一目标、同一时间预算、固定种子集合、重复独立运行。"
-        "统计最优、最差、均值、样本标准差、求解时间和相对偏差，原始记录不隐藏失败运行。",
-        chips=[("时间预算一致", ""), ("种子可复现", ""), ("原始数据可下载", "")],
+        "使用相同目标和预算对比多种算法。重复确定性规则可核对一致性，不构成独立随机样本。",
     )
     callout(
         "相对偏差只在有公开最优值/最佳已知值时才有客观意义；"
@@ -87,9 +85,21 @@ def render() -> None:
         default=["当前实例"],
         key="exp_datasets",
     )
+    has_due = all(
+        (instance.due_dates_present if name == "当前实例" else name in {"case1", "case2"})
+        for name in selected_datasets
+    )
+    if not has_due:
+        st.caption("包含未提供完整交期的数据集，已禁用 EDD 和拖期目标。")
+        if "exp_algorithms" in st.session_state:
+            st.session_state["exp_algorithms"] = [
+                a for a in st.session_state["exp_algorithms"] if a != "EDD"
+            ]
+        if st.session_state.get("exp_objective") not in objective_options(False):
+            st.session_state["exp_objective"] = Objective.MAKESPAN.value
     selected_algorithms = st.multiselect(
         "算法（可多选）",
-        options=[name for name in ALGORITHM_ORDER if name != "NSGA-II"],
+        options=[name for name in ALGORITHM_ORDER if name != "NSGA-II" and (name != "EDD" or has_due)],
         default=default_algorithms,
         key="exp_algorithms",
     )
@@ -98,7 +108,7 @@ def render() -> None:
         st.session_state.setdefault("exp_objective", Objective.MAKESPAN.value)
         st.selectbox(
             "优化目标",
-            options=[item.value for item in Objective],
+            options=objective_options(has_due),
             key="exp_objective",
             format_func=lambda value: Objective(value).label_zh,
         )
@@ -115,10 +125,10 @@ def render() -> None:
     with c3:
         st.session_state.setdefault("exp_seed_count", 2)
         st.number_input(
-            "独立重复次数（种子 0..k−1）",
+            "重复次数（种子 0..k−1）",
             key="exp_seed_count",
             min_value=1,
-            max_value=5,
+            max_value=30,
             step=1,
         )
     with c4:
@@ -144,7 +154,7 @@ def render() -> None:
     )
     if worst_case > 240:
         st.warning(
-            f"最坏情况下求解耗时约 {worst_case:.0f} 秒（不含界面开销）。"
+            f"预算合计约 {worst_case:.0f} 秒（不含界面开销）。"
             "手机环境建议减少算法、数据集或预算。"
         )
 
@@ -161,7 +171,7 @@ def render() -> None:
 
             try:
                 instance_objects = {"当前实例": instance}
-                with st.spinner("正在执行独立重复实验…"):
+                with st.spinner("正在执行对比实验…"):
                     output = run_experiment(
                         list(selected_datasets),
                         list(selected_algorithms),
@@ -174,7 +184,11 @@ def render() -> None:
                         instance_objects=instance_objects,
                     )
                 st.session_state["experiment_output"] = output
-                st.success("实验完成；所有有效结果均通过独立可行性验证。")
+                failures = int((output.runs["validation_status"] != "passed").sum())
+                if failures:
+                    st.warning(f"{failures} 次运行失败或未验证，详见原始记录。")
+                else:
+                    st.success("实验完成，所有结果均通过独立验证。")
             except Exception as exc:
                 st.error(f"实验失败：{type(exc).__name__}: {exc}")
 
@@ -204,7 +218,7 @@ def render() -> None:
         height=min(600, 46 * len(output.summary) + 44),
     )
     st.caption(
-        "标准差使用样本标准差（ddof=1）；单次运行时记为 0。"
+        "标准差使用样本标准差（ddof=1）；有效样本不足两次时不估计。"
         "相对偏差 =（最优值 − 参考值）/ 参考值 × 100%。"
     )
     dataset = st.selectbox(

@@ -18,7 +18,9 @@ from urllib.request import Request, urlopen
 from .exceptions import DataFormatError
 from .models import Instance, Job, Machine, Operation
 
-DATASET_DIR = Path(__file__).resolve().parent.parent / "datasets" / "benchmarks"
+DATASET_DIR = Path(__file__).resolve().parent / "resources" / "benchmarks"
+if not DATASET_DIR.is_dir():
+    DATASET_DIR = Path(__file__).resolve().parent.parent / "datasets" / "benchmarks"
 
 
 def manifest_path() -> Path:

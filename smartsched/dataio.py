@@ -82,6 +82,7 @@ def instance_from_dict(data: Mapping[str, Any]) -> Instance:
                     operations=operations,
                     name=str(job_item.get("name", "")),
                     release_time=int(job_item.get("release_time", 0)),
+                    original_release_time=job_item.get("original_release_time"),
                     due_date=(
                         None
                         if job_item.get("due_date") is None
@@ -138,6 +139,7 @@ OPERATION_CSV_COLUMNS = [
     "job_id",
     "job_name",
     "release_time",
+    "original_release_time",
     "due_date",
     "priority",
     "operation_id",
@@ -169,6 +171,7 @@ def operations_to_csv(instance: Instance) -> str:
                         "job_id": job.id,
                         "job_name": job.name,
                         "release_time": job.release_time,
+                        "original_release_time": job.original_release_time,
                         "due_date": "" if job.due_date is None else job.due_date,
                         "priority": job.priority,
                         "operation_id": operation.id,
@@ -230,6 +233,9 @@ def instance_from_csv_text(
                         row.get("release_time"), field="release_time"
                     )
                     or 0,
+                    "original_release": _optional_int(
+                        row.get("original_release_time"), field="original_release_time"
+                    ),
                     "due": _optional_int(row.get("due_date"), field="due_date"),
                     "priority": _optional_int(
                         row.get("priority"), field="priority"
@@ -282,6 +288,7 @@ def instance_from_csv_text(
             id=job_id,
             name=job_data[job_id]["name"],
             release_time=job_data[job_id]["release"],
+            original_release_time=job_data[job_id]["original_release"],
             due_date=job_data[job_id]["due"],
             priority=job_data[job_id]["priority"],
             operations=tuple(
@@ -341,7 +348,7 @@ def export_excel(instance: Instance, path: str | Path) -> None:
 
     add_sheet(
         "jobs",
-        ["job_id", "job_name", "release_time", "due_date", "priority"],
+        ["job_id", "job_name", "release_time", "due_date", "priority", "original_release_time"],
         [
             [
                 job.id,
@@ -349,6 +356,7 @@ def export_excel(instance: Instance, path: str | Path) -> None:
                 job.release_time,
                 job.due_date,
                 job.priority,
+                job.original_release_time,
             ]
             for job in instance.jobs
         ],
@@ -474,6 +482,7 @@ def load_excel(path: str | Path) -> Instance:
                     id=job_id,
                     name=str(job_row.get("job_name") or ""),
                     release_time=int(job_row.get("release_time") or 0),
+                    original_release_time=job_row.get("original_release_time"),
                     due_date=(
                         None
                         if job_row.get("due_date") is None
