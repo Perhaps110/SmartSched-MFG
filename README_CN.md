@@ -1,4 +1,4 @@
-# SmartSched
+# SmartSched MFG
 
 **智能制造生产调度与优化平台**  
 *Intelligent Manufacturing Scheduling & Optimization Platform*
@@ -12,18 +12,13 @@
 
 **仓库：** <https://github.com/Perhaps110/111>
 
-<img src="assets/cover.png" alt="SmartSched cover" width="100%">
+<img src="assets/cover.png" alt="SmartSched MFG" width="100%">
 
-SmartSched 是一个面向 **JSSP / FJSP 学习、科研复现和工程入门** 的开源工作台。它把调度问题、约束规划、经典规则、元启发式、多目标优化、独立验证、可复现实作、公开基准和一个克制的 Web 界面放在同一个可运行项目中。
+**在同一张车间排程上，比较派工规则、数学规划和智能优化。** 你可以从一个 3×3 手算例开始，换到 FT06 或 MK01，再让加工中的设备突然停机，检查修复后能否原机接着做。
 
-**60 秒判断它是否适合你**
+SmartSched MFG 提供独立 Python 算法库、中文工作台和可逐条核验的实验记录。适合工业工程教学与调度研究，使用本地离线数据。
 
-- 你想真正理解生产调度，而不是只看一张漂亮甘特图；
-- 你需要一个能检查“结果是否可行、目标是否算对、是否真的证明最优”的平台；
-- 你希望从几十行代码开始，逐渐读懂 CP-SAT、GA、SA、TS、NSGA-II；
-- 你需要可以继续扩展成论文/复试/实习作品的研究骨架。
-
-> 它不是企业级 APS/MES 的替代品：没有真实设备接入、用户权限、多租户、财务库存，也没有把这些包装成已完成的功能。
+[快速开始](#快速开始) · [12 周学习计划](docs/learning_plan_12weeks.md) · [实验报告](docs/experiments_report.md) · [正确性验证](docs/verification_report.md)
 
 ## 目录
 
@@ -60,7 +55,7 @@ SmartSched 是一个面向 **JSSP / FJSP 学习、科研复现和工程入门** 
 - 订单释放时间、交货期、优先级；
 - 设备起始可用时间、计划停机/维修窗口；
 - 顺序相关换型时间；
-- 订单插入与设备故障下的非抢占式滚动重调度。
+- 订单插入与设备故障下的滚动重调度（即时停机续做或维修顺延）。
 
 ## 核心特性
 
@@ -69,7 +64,7 @@ SmartSched 是一个面向 **JSSP / FJSP 学习、科研复现和工程入门** 
 - **能力声明**：算法必须显式声明支持哪些 `Constraint`，不能悄悄忽略；
 - **5 类调度规则 + 精确 CP-SAT + GA/SA/TS + 混合 GA+TS + NSGA-II**；
 - **指标完整**：makespan、总完工、平均流动、总等待、拖期/加权拖期、准时率、设备利用率、空闲、负载平衡、瓶颈、WIP、相对偏差；
-- **可复现实作**：同一实例、同一目标、同一时间预算、固定种子、多次独立重复；
+- **可复现实验**：同一实例、同一目标、同一预算、固定种子、多次运行；
 - **公开基准**：FT、LA、Taillard、Brandimarte MK 的代表实例，含许可证和来源清单；
 - **数据工程**：JSON/CSV/Excel 导入导出、可复现随机实例、三个自主设计案例；
 - **Web 界面**：生产概览、订单、设备、工艺路线、参数、运行、结果、对比、动态、导入导出、学习中心；
@@ -112,7 +107,7 @@ SmartSched 是一个面向 **JSSP / FJSP 学习、科研复现和工程入门** 
 | Hybrid GA+TS | ✓ | ✓ | ✓ | ✓ | — | 启发式可行解 |
 | NSGA-II | ✓ | ✓ | ✓ | ✓ | ✓ | 近似 Pareto 前沿 |
 
-说明：
+缺少任何订单交期时，禁用 EDD 与两种拖期目标，改用 MWKR 基线。设备利用率同时报告日历时间和扣除停机后的可用时间口径。
 
 - 调度规则只生成一个可行解，`time_limit` 不改变规则结果；
 - CP-SAT 使用单线程工作器以提高可复现性；
@@ -143,7 +138,7 @@ smartsched/               核心包（不依赖 Streamlit）
 ├── metrics.py            工业工程指标
 ├── validator.py          独立可行性验证
 ├── scheduling/           调度规则、CP-SAT、GA、SA、TS、NSGA-II、混合算法
-├── dynamic.py            非抢占式滚动重调度
+├── dynamic.py            滚动重调度（即时停机续做或维修顺延）
 ├── dataio.py             JSON / CSV / Excel
 ├── benchmark.py          公开基准与文本格式
 ├── experiments.py        公平对比实验
@@ -168,11 +163,11 @@ tests/                    pytest 测试
 ### 1) 进入仓库根目录
 
 ```bash
-git clone https://github.com/Perhaps110/111.git SmartSched
-cd SmartSched
+git clone https://github.com/Perhaps110/111.git SmartSched-MFG
+cd SmartSched-MFG
 ```
 
-仓库实际地址为 <https://github.com/Perhaps110/111>；克隆到 `SmartSched` 目录。
+仓库实际地址为 <https://github.com/Perhaps110/111>；克隆到 `SmartSched-MFG` 目录。
 
 ### 2) 安装
 
@@ -281,55 +276,22 @@ $$
 
 ## 真实实验结果
 
-以下数字来自实际运行，不是预设或从论文抄来的结果。配置：makespan 目标、**每个运行 3 秒预算**、seeds `[0, 1, 2]`、10 个算法、4 个数据集，共 **120 次运行，0 次失败**；所有结果通过独立验证。
-
-表中是 3 个 seed 的 **best**；均值、样本标准差、运行时间和相对偏差在 [`docs/experiments_report.md`](docs/experiments_report.md) 与原始 CSV 中。
+下表为每个实例 30 个种子、每次 300 次候选评价的 **平均最大完工时间**，越小越好。TS 为确定性对照。480 次固定预算、108 次限时及 90 次 SA 消融运行均保留原始记录并通过独立复核。
 
 | 算法 | case1 | case2 | FT06 | MK01 |
 |---|---:|---:|---:|---:|
-| FCFS | 20 | 66 | 152 | 119 |
-| SPT | 20 | 82 | 109 | 113 |
-| LPT | 15 | 69 | 129 | 106 |
-| EDD | 23 | 67 | 152 | 119 |
-| MWKR | **10** | 65 | 74 | 73 |
-| CP-SAT | **10** | **46** | **55** | **40** |
-| GA | **10** | 50 | **55** | 44 |
-| SA | **10** | 48 | **55** | 50 |
-| TS | **10** | 47 | **55** | 53 |
-| Hybrid GA+TS | **10** | **46** | **55** | 42 |
+| GA | 10.00 | 48.00 | 56.50 | 47.63 |
+| SA | 10.00 | 49.77 | 55.83 | 44.80 |
+| TS | 10.00 | 48.00 | 55.00 | 49.00 |
+| Hybrid GA+TS | 10.00 | 48.63 | 56.53 | 47.63 |
 
-参考值：case1 最优 10（穷举+CP-SAT），FT06 最优 55，MK01 最优 40（已知最优）；case2 本次实验以“实验内最佳可行值 46”为参考，项目测试在更长预算下可证明 46 最优。
+限时组中，CP-SAT 对上述四个实例分别证明了 10、46、55、40。启发式方法达到相同值时仍标作可行解。详见[运行时间、统计检验、消融与复现命令](docs/experiments_report.md)。
 
-**解读边界**：
-
-- 这只是本机、8 核 aarch64、Python 3.12.15、OR-Tools 9.15.6755、3 秒预算下的结果；不能外推为跨硬件通用排名；
-- GA/SA 是随机启发式，表里的 best 不是均值，稳定性要看标准差；
-- CP-SAT 只有在状态为 `optimal` 时才证明最优；3 秒预算下 case2 的某些 seed 可能只返回 `feasible`；
-- TS 在本版本是确定性搜索；调度规则没有随机性，重复 seed 只说明可复现，不说明统计独立。
-
-原始实验目录：`reports/experiments/benchmark-report-20261215-203410/`（含 `runs.csv`、`summary.csv`、`metadata.json`、`config.json`）。
-
-![Algorithm comparison](screenshots/08_experiment_chart.png)
+![实验工作台](screenshots/08_experiment_chart.png)
 
 ## 验证与测试
 
-本地验证结果（当前仓库快照）：
-
-- **82 个 pytest 测试全部通过**；
-- **Ruff 静态检查通过**（配置的 E/F/I 规则）；
-- **核心包语句覆盖率 91%**（`--cov=smartsched`，按 `pyproject.toml` 排除 Web/CLI），其中：
-  - CP-SAT 95%、GA 95%、SA 91%、TS 91%、NSGA-II 96%；
-  - 独立验证器 97%；
-- 测试覆盖：可行/异常输入、指标手算、验证器各违规分支、固定种子复现、NSGA-II 非支配性、动态冻结与故障顺延、数据导入导出往返、CLI、Streamlit 页面和图表。
-
-已交叉验证：
-
-- case1：穷举 1,680 个序列与 CP-SAT 均给出 makespan 10；
-- FT06：CP-SAT 得到公开最优 55；
-- MK01：CP-SAT 得到公开最优 40；
-- case2：CP-SAT 在较长预算下得到 `optimal` 46。
-
-完整记录见 [`docs/verification_report.md`](docs/verification_report.md)、[`reports/coverage.txt`](reports/coverage.txt)；原始 XML 为 `reports/coverage.xml`。不能把测试覆盖率当作算法最优性证明。
+本地 128 项测试通过，Ruff 通过。按项目配置排除 Web 与 CLI 的核心包语句覆盖率为 92%，独立验证器为 99%。详见[验证报告](docs/verification_report.md)和[覆盖率明细](reports/coverage.txt)。
 
 ## 中文学习体系
 
@@ -345,7 +307,7 @@ $$
 
 请在使用前了解这些边界：
 
-- 动态调度目前固定演示 `case3`，是非抢占的确定性离线重排，不是实时数字孪生；已在制工序不拆分，故障窗口与冻结工序冲突时维修顺延；
+- 动态页固定使用案例 3，默认即时停机、保留进度并在原机续做。Python API 为兼容旧脚本默认 `shift`，即时停机需指定 `policy="resume"`。尚未接入现场设备。
 - 只支持整数时间；换型是最小间隔语义，不是占用设备的独立任务；
 - 无能耗/碳排、工人技能/班次、多工厂运输、云制造、RL/GNN；
 - 无数据库、用户认证、云端多租户、MES/SCADA 接口；

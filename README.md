@@ -1,4 +1,4 @@
-# SmartSched
+# SmartSched MFG
 
 **Intelligent Manufacturing Scheduling & Optimization Platform**  
 *A validated, reproducible, teachable workbench for production scheduling*
@@ -12,13 +12,13 @@ English | [中文](README_CN.md)
 
 **Repository:** <https://github.com/Perhaps110/111>
 
-<img src="assets/cover.png" alt="SmartSched cover" width="100%">
+<img src="assets/cover.png" alt="SmartSched MFG" width="100%">
 
-SmartSched is an open-source project for learning and researching **job-shop scheduling (JSSP / FJSP)**. It combines an optimisation core, an independent validator, classic dispatch rules, OR-Tools CP-SAT, metaheuristics, multi-objective optimisation, reproducible experiments, public benchmarks, a restrained Streamlit workbench, and Chinese teaching materials in one runnable repository.
+**Compare dispatch rules, CP-SAT and metaheuristics on the same shop floor.** Start with a hand-checkable 3×3 schedule, reproduce FT06 and MK01, then interrupt a running job and inspect how the machine resumes after repair.
 
-**In one minute:** if you want to understand whether a schedule is feasible, whether its objective and industrial-engineering metrics are correct, and whether an “optimal” label has a proof behind it, this project is for you. It is also a foundation for a personal open-source portfolio in industrial engineering and intelligent manufacturing.
+SmartSched MFG combines a Python library, a Chinese Streamlit workbench and auditable experiment archives for JSSP and FJSP research. It runs locally with offline data.
 
-> It is **not** a replacement for a commercial APS/MES. It has no real-time shop-floor connection, authentication, multi-tenancy, finance or inventory. Those features are not claimed.
+[Quick start](#quick-start) · [Study plan](docs/learning_plan_12weeks.md) · [Experiments](docs/experiments_report.md) · [Verification](docs/verification_report.md)
 
 ## Why this project exists
 
@@ -27,7 +27,7 @@ SmartSched is an open-source project for learning and researching **job-shop sch
 3. **Reproduce experiments**: fixed seeds, repeated runs, one shared time budget, raw CSV records, environment and parameter metadata.
 4. **Learn industrial engineering**: processing, waiting, flow, completion and tardiness are distinguished, as are utilisation, load balance and OEE.
 
-**Implemented problem features:** JSSP/FJSP; precedence and machine capability constraints; release times, due dates and priorities; machine availability and planned/breakdown downtime; sequence-dependent changeover gaps; and non-preemptive rolling rescheduling after a breakdown and an urgent order.
+**Implemented problem features:** JSSP/FJSP; precedence and machine capability constraints; release times, due dates and priorities; machine availability and planned/breakdown downtime; sequence-dependent changeover gaps; and rolling rescheduling after a breakdown and an urgent order.
 
 ## Core features
 
@@ -55,7 +55,7 @@ All single-objective algorithms explicitly support all four hard constraints. Th
 | Hybrid GA+TS | ✓ | ✓ | ✓ | ✓ | — | heuristic feasible |
 | NSGA-II | ✓ | ✓ | ✓ | ✓ | ✓ | approximate Pareto front |
 
-The dispatch rules create a feasible priority-list schedule; `time_limit` does not change their result. TS is deterministic and records `seed` without using it for search. NSGA-II uses a separate `NSGAResult` interface.
+EDD and tardiness objectives require all due dates. Otherwise the baseline uses MWKR. The dispatch rules create a feasible priority-list schedule; `time_limit` does not change their result. TS is deterministic and records `seed` without using it for search. NSGA-II uses a separate `NSGAResult` interface.
 
 ## Screenshots
 
@@ -99,7 +99,7 @@ smartsched/
 ├── metrics.py           industrial-engineering indicators
 ├── validator.py         independent feasibility validation
 ├── scheduling/          rules, CP-SAT, GA, SA, TS, NSGA-II, hybrid
-├── dynamic.py           rolling, non-preemptive rescheduling
+├── dynamic.py           rolling repair and resume policies
 ├── dataio.py            JSON / CSV / Excel
 ├── benchmark.py         public benchmark loaders
 ├── experiments.py       fair comparison experiments
@@ -113,8 +113,8 @@ smartsched/
 Requirements: Python **3.10+** (verified on 3.12), a virtual environment recommended, and network access only for dependency installation.
 
 ```bash
-git clone https://github.com/Perhaps110/111.git SmartSched
-cd SmartSched
+git clone https://github.com/Perhaps110/111.git SmartSched-MFG
+cd SmartSched-MFG
 python -m venv .venv
 source .venv/bin/activate       # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -146,13 +146,13 @@ smartsched experiment --config configs/experiment_smoke.json --output reports/ex
 
 ## Using the workbench
 
-1. **Overview**: inspect orders, machines, bottleneck, WIP and the EDD baseline.
+1. **Overview**: inspect orders, machines, bottleneck, WIP and the EDD or MWKR baseline.
 2. **Orders / Machines / Routes**: edit order properties, machine availability, downtime, changeover matrix and operation routes.
 3. **Parameters**: choose algorithm, objective, time budget, seed and algorithm parameters; the capability check runs before solving.
 4. **Run**: solve and immediately validate the returned schedule.
 5. **Results**: compare before/after, inspect the Gantt chart, load, utilisation heatmap, convergence, delivery performance and WIP.
 6. **Experiments**: compare algorithms with multiple seeds and datasets; download raw results.
-7. **Dynamic**: case 3 freezes already-started operations, adds a breakdown and an urgent order, and reschedules.
+7. **Dynamic**: case 3 preserves completed work, adds a breakdown and an urgent order, and reschedules.
 8. **Data**: import/export JSON/CSV/Excel, load benchmarks, generate reproducible random instances.
 9. **Learning centre**: read the supplied teaching documents and plan.
 
@@ -199,50 +199,22 @@ The changeover is a minimum gap, not a separate resource-consuming task. The ful
 
 ## Real experiments
 
-The following values are from actual local runs. Configuration: makespan objective, **3 s time budget per run**, seeds `[0, 1, 2]`, 10 algorithms × 4 datasets = **120 runs, 0 failures**; all valid runs passed the independent validator.
-
-The table reports the best of 3 seeds. Means, sample standard deviations, runtimes and relative deviation are in [`docs/experiments_report.md`](docs/experiments_report.md) and the raw CSVs.
+Mean makespan over 30 seeds, with 300 candidate evaluations per run. Lower is better. TS is a deterministic control. All 480 fixed-budget runs, 108 time-capped runs and 90 additional SA ablations were archived and independently checked.
 
 | Algorithm | case1 | case2 | FT06 | MK01 |
 |---|---:|---:|---:|---:|
-| FCFS | 20 | 66 | 152 | 119 |
-| SPT | 20 | 82 | 109 | 113 |
-| LPT | 15 | 69 | 129 | 106 |
-| EDD | 23 | 67 | 152 | 119 |
-| MWKR | **10** | 65 | 74 | 73 |
-| CP-SAT | **10** | **46** | **55** | **40** |
-| GA | **10** | 50 | **55** | 44 |
-| SA | **10** | 48 | **55** | 50 |
-| TS | **10** | 47 | **55** | 53 |
-| Hybrid GA+TS | **10** | **46** | **55** | 42 |
+| GA | 10.00 | 48.00 | 56.50 | 47.63 |
+| SA | 10.00 | 49.77 | 55.83 | 44.80 |
+| TS | 10.00 | 48.00 | 55.00 | 49.00 |
+| Hybrid GA+TS | 10.00 | 48.63 | 56.53 | 47.63 |
 
-Reference values: case1 optimum 10; FT06 known optimum 55; MK01 known optimum 40; case2 uses the best feasible value found in the experiment (46), while the longer-budget test can prove 46 optimal.
+CP-SAT proved makespans of 10, 46, 55 and 40 in the time-capped study. A heuristic matching a reference still reports a feasible solution. See the [report](docs/experiments_report.md) for runtimes, paired statistics, sensitivity analysis and reproduction commands.
 
-**Do not over-interpret this table.** It is one hardware/software setting (8-core aarch64, Python 3.12.15, OR-Tools 9.15.6755, 3 s budget). GA/SA are stochastic; best-of-3 is not a mean. CP-SAT is optimal only when its status is `optimal`. Repetition of deterministic rules does not create independent statistical samples.
-
-Raw experiment directory: `reports/experiments/benchmark-report-20261215-203410/` (`runs.csv`, `summary.csv`, `metadata.json`, `config.json`).
-
-![Algorithm comparison](screenshots/08_experiment_chart.png)
+![Experiment view](screenshots/08_experiment_chart.png)
 
 ## Verification and tests
 
-Current local snapshot:
-
-- **82 pytest tests passed**;
-- **Ruff lint passes** for the configured rules;
-- **91% statement coverage** for the core package (`--cov=smartsched`; Web/CLI excluded by `pyproject.toml`);
-- CP-SAT 95%, GA 95%, SA 91%, TS 91%, NSGA-II 96%, independent validator 97%.
-
-The tests cover feasible/invalid inputs, hand-calculated metrics, every validator violation class, fixed-seed reproducibility, NSGA-II non-dominance, dynamic freezing and downtime shifting, data import/export round trips, the CLI, Streamlit pages and figures.
-
-Cross-checks:
-
-- case1: exhaustive enumeration of 1,680 sequences and CP-SAT both return makespan 10;
-- FT06: CP-SAT reaches the public optimum 55;
-- MK01: CP-SAT reaches the public optimum 40;
-- case2: CP-SAT reaches `optimal` 46 with a longer budget.
-
-See [`docs/verification_report.md`](docs/verification_report.md), [`reports/coverage.txt`](reports/coverage.txt) and `reports/coverage.xml`. Coverage is not a proof of algorithm optimality.
+128 local tests passed. Ruff passed. Core statement coverage was 92% under the existing Web and CLI exclusions. The independent validator reached 99%. See [verification](docs/verification_report.md) and [coverage](reports/coverage.txt).
 
 ## Learning resources
 
@@ -255,7 +227,7 @@ The central 3×3 case is reused across chapters so the differences between algor
 
 ## Known limitations
 
-- Dynamic scheduling is a fixed case-3 demonstration of deterministic, non-preemptive rolling rescheduling; it is not a real-time digital twin. In-progress operations are not split, and a repair window is shifted if it conflicts with frozen work.
+- The dynamic UI uses case 3 with immediate interruption and same-machine resumption. The API retains `shift` for compatibility. Pass `policy="resume"` for sudden failures.
 - Time is integral; changeover is a minimum gap, not a separately occupied machine task.
 - No energy/carbon model, worker skills/shifts, multi-factory transport, cloud manufacturing, RL or GNN.
 - No database, authentication, multi-tenancy, MES/SCADA interface or production deployment.

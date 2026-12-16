@@ -63,7 +63,7 @@ CP-SAT 适合回答两个问题：
 
 `CPSATScheduler.solve` 返回：
 
-- `status="optimal"`：求解器状态为 `OPTIMAL`，表示已证明最优；
+- `status="optimal"`：求解器返回 `OPTIMAL` 且整数目标与下界相等，数值处于安全范围；
 - `status="feasible"`：求解器状态为 `FEASIBLE`，只保证可行；
 - 若状态为 `INFEASIBLE`、`MODEL_INVALID` 或 `UNKNOWN`，代码直接抛出 `SolverError`，而不是返回一个不完整的结果。
 
@@ -136,7 +136,7 @@ $$S_{\text{首}} \ge r_j$$
 
 ### 3.7 初始提示（hint）
 
-代码默认用 EDD 规则生成一个可行排程，调用 `decode` 后，把每道工序的 `start`、`end` 和设备选择作为 hint 加入模型。hint 只是“建议起点”，不是约束；CP-SAT 可以在搜索中忽略它。其作用是加速找到好解，尤其在时间限制较短时。
+代码默认用 可用规则中表现最好的规则生成一个可行排程，调用 `decode` 后，把每道工序的 `start`、`end` 和设备选择作为 hint 加入模型。hint 只是“建议起点”，不是约束；CP-SAT 可以在搜索中忽略它。其作用是加速找到好解，尤其在时间限制较短时。
 
 ---
 
@@ -295,18 +295,15 @@ $$
 
 设求解器返回的状态是 `status`，解的指标目标值为 $z$，求解器给出的下界为 $B$。
 
-- 如果 `status == OPTIMAL`，认为已经证明最优，代码令相对 gap 为 0；
-- 否则：
+无论原始状态为何，都先核对目标与下界是否有限且 $B\le z$，再计算
 
 $$
-\text{gap} = \max\left(0,\ \frac{z-B}{\max(1,|z|)}\right)
+\text{gap}=\frac{z-B}{\max(1,|z|)}.
 $$
 
-代码在 `not optimal` 时按上式写入 `solver_metadata["relative_gap"]`。它是一个**相对差距**，不是百分比文本；例如 0.05 表示 5%。如果 $z$ 为非负目标值，通常 $z\ge B$；代码用 `max(0, ...)` 防止数值异常。`best_bound` 同时写入 `solver_metadata`。
+例如 FT06 上若得到 $z=67,B=47$，相对差距约 29.85%。设置 50% 的容差时 OR-Tools 可能返回 `OPTIMAL`。对这组数，项目输出 `feasible`，保留实际差距和原始状态。具体可行解受求解器版本、提示解和预算影响。回归测试直接覆盖这一对上下界。
 
-注意：
-
-- 只有 `OPTIMAL` 才有完整的最优性证明；`FEASIBLE` 时即使 `gap` 很小，也不能说已经证明最优（除非另做分析）。
+- 只有原始状态为 `OPTIMAL`、上下界闭合且 $|z|<2^{53}$ 时，项目报告 `proven_optimal=True`。浮点表示无法安全区分更大的相邻整数。
 - 验证器只能检查可行性，不能检查最优性。
 - `time_limit` 到期、搜索提前碰到 `relative_gap_limit` 等都可能让状态停在 `FEASIBLE`；通过 `relative_gap_limit` 设的阈值属于求解器的停止条件，不是最优性证明的替代物。
 
@@ -327,7 +324,7 @@ flowchart TD
     H -- 否 --> J[建立目标并 Minimize]
     I --> J
     J --> K{use_hint 为真?}
-    K -- 是 --> L["EDD 规则解码并 AddHint"]
+    K -- 是 --> L["可用规则中表现最好的规则解码并 AddHint"]
     K -- 否 --> M[设置 CpSolver 参数与 seed]
     L --> M
     M --> N[Solve + _SolutionCollector]
@@ -395,11 +392,11 @@ function CPSAT_SOLVE(instance, objective, time_limit, seed, parameters):
 
     schedule ← EXTRACT(model, solver, x, S, C)
     metrics ← COMPUTE_METRICS(instance, schedule)
-    result.status ← "optimal" if status == OPTIMAL else "feasible"
+    result.status ← "optimal" if certificate(status, obj, bound).proven else "feasible"
     result.objective_value ← metrics.objective_value(objective)
     result.solver_metadata.best_bound ← solver.BestObjectiveBound()
     result.solver_metadata.relative_gap ←
-        0 if OPTIMAL else max(0, (obj - bound) / max(1, |obj|))
+        (obj - bound) / max(1, |obj|)
     return result
 ```
 
@@ -812,7 +809,7 @@ if parameters.get("use_hint", True):
 `_add_dispatch_hint` 的流程：
 
 ```python
-encoding = dispatch_encoding(instance, "EDD")
+encoding, _ = best_dispatch_encoding(instance, objective)
 schedule = decode(instance, encoding)
 entries = schedule.entry_by_operation()
 for index, operation in enumerate(operations):
@@ -828,7 +825,7 @@ for index, operation in enumerate(operations):
         )
 ```
 
-- hint 来自完整解码的 EDD 排程，包含开始、结束和设备选择；
+- hint 来自完整解码的最佳规则排程，包含开始、结束和设备选择；
 - `try/except Exception: return` 保证 hint 生成异常不会让求解失败；
 - hint 是建议，不是硬约束；即使 hint 不完全可行，CP-SAT 也可以忽略它；
 - 使用 `use_hint=False` 可关闭，用于对比 hint 对搜索的影响。
@@ -870,19 +867,13 @@ if not (status == cp_model.OPTIMAL or status == cp_model.FEASIBLE):
 
 schedule = self._extract_schedule(...)
 metrics = compute_metrics(instance, schedule)
-optimal = status == cp_model.OPTIMAL
 best_bound = float(solver.BestObjectiveBound())
 objective_value = metrics.objective_value(objective)
-relative_gap = 0.0
-if not optimal:
-    relative_gap = max(
-        0.0,
-        (objective_value - best_bound) / max(1.0, abs(objective_value)),
-    )
+optimal, relative_gap = _certificate(status, objective_value, best_bound)
 ```
 
 - `objective_value` 是从**实际提取的排程**经 `compute_metrics` 重算的，而不是直接把 `solver.ObjectiveValue()` 当作最终结果；这便于发现模型与解码/指标口径不一致；
-- `optimal` 只在 `OPTIMAL` 时为真；
+- `optimal` 只在状态与上下界均满足证明要求时为真；
 - 未证明最优时计算相对 gap；证明最优时置 0；
 - `solver_metadata` 写入 `solver`、`ortools_version`、`status`、`optimality_proven`、`best_bound`、`relative_gap`、`wall_time_seconds`、`branches`、`conflicts`、`num_search_workers`、`has_setup`；
 - `_extract_schedule` 遍历工序，从设备布尔变量中找出值为 1 的设备，再读取取整后的 `start`/`end`，构造 `ScheduleEntry`。
@@ -911,7 +902,7 @@ CPSATScheduler().solve(
 | `objective` | `Objective.MAKESPAN` | 四个单目标之一 |
 | `time_limit` | `10.0` | CP-SAT 搜索时间预算（秒）；必须 > 0，否则 `ValueError` |
 | `seed` | `None` | 作为 `random_seed`，`None` 时用 0 |
-| `use_hint` | `True` | 是否用 EDD 解码结果作为 hint |
+| `use_hint` | `True` | 是否用 最佳规则解码结果作为 hint |
 | `num_search_workers` | `1` | 搜索并行 worker 数 |
 | `log_search_progress` | `False` | 是否输出搜索日志 |
 | `relative_gap_limit` | 未设置 | 设置后传给 CP-SAT 的 `relative_gap_limit` |
@@ -937,7 +928,7 @@ CPSATScheduler().solve(
 | `CPSATScheduler.solve` | 主建模与求解流程 |
 | `CPSATScheduler._safe_horizon(instance)` | 计算安全时间上界 |
 | `CPSATScheduler._add_setup_circuits(...)` | 为每台设备构建顺序与换型电路 |
-| `CPSATScheduler._add_dispatch_hint(...)` | 将 EDD 解码结果作为 hint |
+| `CPSATScheduler._add_dispatch_hint(...)` | 将 最佳规则解码结果作为 hint |
 | `CPSATScheduler._extract_schedule(...)` | 从求解器读取机器、开始、结束 |
 
 ### 9.3 Objective 与约束枚举
@@ -1064,7 +1055,7 @@ $$
    在本模型中 `priority` 只用于加权总拖期；总拖期、makespan 等目标不使用它。规则调度器才把 `priority` 用作平局项。
 
 7. **把 `FEASIBLE` 当 `OPTIMAL`**  
-   检查 `result.status`、`result.proven_optimal`、`solver_metadata["optimality_proven"]` 和 `relative_gap`。只有 `OPTIMAL` 才有最优性证明。测试里对 case1/FT06/MK01/case2 断言的是 `optimal`，但生产运行时若时间不够，返回 `feasible` 是正常的，不能对外宣称最优。
+   检查 `result.status`、`result.proven_optimal`、`solver_metadata["optimality_proven"]` 和 `relative_gap`。请同时核对原始状态和上下界闭合。测试里对 case1/FT06/MK01/case2 断言的是 `optimal`，但生产运行时若时间不够，返回 `feasible` 是正常的，不能对外宣称最优。
 
 8. **`UNKNOWN` 时误以为不可行**  
    当前代码在 `UNKNOWN` 时抛 `SolverError`。它可能是找不到可行解，也可能是时间限制/搜索未完成；应先检查时间限制、horizon、模型可行性、是否 `MODEL_INVALID`，再考虑实例本身不可行。
@@ -1101,7 +1092,7 @@ $$
 
 ### 优点
 
-- **精确**：给出可行性和证明最优的能力（在 `OPTIMAL` 时）；
+- **精确**：给出可行性和证明最优的能力（在状态与上下界均满足证明要求时）；
 - **约束表达直接**：柔性选机、换型、停机、释放时间、交期都能显式建模；
 - **可验证**：模型变量与约束可逐条检查，结果可交给独立 validator；
 - **信息丰富**：返回下界、gap、搜索统计和收敛历史；
@@ -1123,7 +1114,7 @@ $$
 - 小到中等规模、或规模虽大但时间限制宽松且有精确/证明需求的实例；
 - 教学与算法基准验证；
 - 需要显式处理换型、停机、释放日期、柔性设备的场景；
-- 给启发式算法提供贪心初解（这里用 EDD hint）或做最优性对照；
+- 给启发式算法提供贪心初解（这里用最佳规则 hint）或做最优性对照；
 - 作为“次优解可接受、但必须有可行性和下界信息”的生产排程候选。
 
 不适合：需要严格秒级响应且实例很大、动态插单/故障频繁、或必须同时优化多个相互冲突目标的场景（后者需要多目标建模/分层优化，而非本文的单目标 CP-SAT 接口）。
@@ -1141,7 +1132,7 @@ $$
 3. **更强的有效不等式**  
    加入机器总负荷下界、工件总加工时间下界、release/downtime 相关下界、关键路径冗余约束等。
 4. **更好的 hint**  
-   当前 hint 固定用 EDD；可比较 5 个规则解或选择目标更好的规则解作为 hint（`best_dispatch_encoding` 已存在），也可以先跑一次快速启发式再作为 hint。需注意 hint 生成的成本。
+   当前 hint 已比较可用规则，也可以先跑一次快速启发式再作为 hint。需注意 hint 生成的成本。
 5. **换型电路的建模优化**  
    如果每台设备上可加工工序很多，`O(k_m^2)` 的弧数可能很大；可评估稀疏化候选弧（基于时间窗/优先关系剪枝），但要保持严谨性。
 6. **分层/字典序多目标**  

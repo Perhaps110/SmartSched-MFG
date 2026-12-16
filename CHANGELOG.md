@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的基本风格，版本号采用语义化版本。
 
+## [0.2.0]
+
+- SmartSched MFG branding, local workbench, bundled benchmark and teaching resources.
+- Corrected proof status, missing due dates, historical search traces and critical-block gaps.
+- Added independent KPI checks, interruption and resumption, archived schedules and paired analysis.
+- Refreshed experiment results, screenshots, Chinese teaching material and regression tests.
+
 ## [0.1.0] - 2026-12-15
 
 首个可由本地运行的研究/教学版本。

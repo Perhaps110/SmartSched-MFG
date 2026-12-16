@@ -1,4 +1,4 @@
-# AGENTS.md — SmartSched maintenance guide
+# AGENTS.md — SmartSched MFG maintenance guide
 
 ## Scope
 

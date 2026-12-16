@@ -1,5 +1,13 @@
 # Development plan and decisions
 
+## 0.2.0 增量路线
+
+基于现有仓库，先建立反例与独立验证，再补故障策略与公平预算。完成工作台、归档复核、文档和发布检查。保留 Python 导入名和 CLI 名 smartsched，发布包名为 smartsched-mfg。
+
+---
+
+# 历史快照 · 0.1 系列（以下内容不代表当前版本）
+
 ## Goal
 
 Build a high-quality open-source SmartSched platform that supports learning, research replication and extension, with algorithm correctness above UI polish.

@@ -108,7 +108,7 @@ machines = one machine choice for each operation in canonical flattened order
 
 The machine gene is stored by **operation**, not by the position in `os`. This avoids assigning an ineligible machine after a sequence crossover.
 
-The decoder is an append-only list scheduler: it places each operation at the earliest feasible time not before its job-ready and machine-ready times, skipping unavailable windows. It is semi-active, not a general active scheduler that inserts work into earlier idle gaps. This is stated in the code and docs.
+The default active decoder inserts each operation into the earliest feasible gap. Both adjacent changeovers, machine windows and job readiness are checked. Pass `active=False` for append-only decoding. Exhaustive enumeration uses that mode to represent fixed machine orders.
 
 ## CP-SAT model
 
@@ -131,7 +131,7 @@ For sequence-dependent setup (when needed):
 - depot arcs impose initial setup;
 - self-loops represent operations not assigned to that machine.
 
-The objective is one of makespan, sum of job completion times, total tardiness or weighted tardiness. The solver records OR-Tools status, proved bound, relative gap, branches/conflicts and a real solution history. Only `OPTIMAL` becomes `status="optimal"`. A feasible solution stops at `status="feasible"`; a missing solution raises `SolverError`.
+The objective is one of makespan, sum of job completion times, total tardiness or weighted tardiness. The solver records OR-Tools status, proved bound, relative gap, branches/conflicts and a real solution history. The public optimal label requires raw OPTIMAL, equality of incumbent and bound, and an integer objective below 2^53. A feasible solution stops at `status="feasible"`; a missing solution raises `SolverError`.
 
 ## Validation independence
 
@@ -150,21 +150,11 @@ The objective is one of makespan, sum of job completion times, total tardiness o
 
 ## Dynamic rescheduling
 
-Policy:
-
-- operations with `start < decision_time` are frozen;
-- frozen means completed or in progress, and keeps machine/start/end;
-- in-progress operations finish on their original machine; nothing is preempted or split;
-- a breakdown that would intersect frozen work is shifted to start after the last frozen operation, preserving its duration;
-- unfrozen work must start at or after the decision time;
-- the reduced instance reconstructs job prefixes, machine availability, initial setup families and future downtime;
-- the merged schedule is validated against the effective full instance.
-
-The web page currently demonstrates this on the dedicated built-in case 3. It is not a generic real-time digital twin.
+The API retains `shift` for deferred maintenance. The case-3 UI defaults to `resume`. It preserves processed prefixes, splits interrupted work around downtime and reserves the original machine until all fragments finish. `DynamicResult.fragments` maps each logical task to its segments. Pass the effective instance and merged schedule into the next event. For unfinished orders the residual release date may exceed the original due date. Only the residual problem can inherit its solver certificate.
 
 ## Experiment provenance
 
-`run_experiment()` runs each dataset × algorithm × seed under one time budget. It stores:
+`run_experiment()` runs each dataset × algorithm × seed under a time cap or fixed candidate-evaluation count. It stores:
 
 - raw rows with status, objective, metrics, runtime, seed and validation result;
 - summary rows with best, worst, mean, sample std, runtime and relative deviation;
@@ -173,6 +163,8 @@ The web page currently demonstrates this on the dedicated built-in case 3. It is
 - parameters and a config copy.
 
 When `validate=True`, each returned schedule is checked by `validate_result()`; failures are recorded rather than silently dropped.
+
+`verify_archive` checks hashes, revalidates stored schedules and recomputes the summary. `statistics.py` performs paired comparisons. `validation_status=not_run` never contributes to verified averages.
 
 ## UI architecture
 
@@ -204,4 +196,4 @@ When `validate=True`, each returned schedule is checked by `validate_result()`; 
 - NSGA-II has a separate interface and supports exactly two objectives.
 - No persistent database or authentication; the web app stores session data in memory.
 - No large-scale distributed solver or asynchronous job runner.
-- The core package and the full repository are different distributions: docs/datasets are available in the repository; a wheel may not contain them.
+- The core package and the full repository are different distributions: docs/datasets are available in the repository; the wheel bundles docs and benchmark files under smartsched/resources.

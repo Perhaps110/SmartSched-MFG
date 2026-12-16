@@ -74,6 +74,24 @@ def decode(sequence: tuple[int, ...]) -> int:
     return makespan
 
 
+def insert_into_gaps(sequence: tuple[int, ...]) -> int:
+    """本例无停机和换型。按开始时间扫描空位，遇到能放下的第一个就停。"""
+    occupied = {m: [] for m in ("M1", "M2", "M3")}
+    ready = {j: 0 for j in JOBS}
+    index = {j: 0 for j in JOBS}
+    for job in sequence:
+        machine, duration = JOBS[job][index[job]]
+        start = ready[job]
+        for left, right in sorted(occupied[machine]):
+            if start + duration <= left:
+                break
+            start = max(start, right)
+        ready[job] = start + duration
+        occupied[machine].append((start, ready[job]))
+        index[job] += 1
+    return max(ready.values())
+
+
 def main() -> None:
     rows: list[tuple[str, tuple[int, ...], int]] = []
     for rule in RULES:
@@ -81,9 +99,11 @@ def main() -> None:
         makespan = decode(sequence)
         rows.append((rule, sequence, makespan))
 
-    print("规则    makespan  优先级序列")
+    active = {r: insert_into_gaps(seq) for r, seq, _ in rows}
+    assert active == {"FCFS": 11, "SPT": 11, "LPT": 11, "EDD": 14, "MWKR": 10}
+    print("规则    末尾追加  主动插空  优先级序列")
     for rule, sequence, makespan in rows:
-        print(f"{rule:<7}{makespan:<9}{sequence}")
+        print(f"{rule:<7}{makespan:<9}{active[rule]:<10}{sequence}")
 
     values = {rule: makespan for rule, _, makespan in rows}
     assert values == EXPECTED, values

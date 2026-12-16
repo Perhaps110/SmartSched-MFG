@@ -1,5 +1,16 @@
 # Tasks
 
+## 0.2.0 验收
+
+- [x] 修正最优性判定、混合搜索历史、缺失交期和停机关键块。
+- [x] 维修中断续做、逾期积压、验证器独立复算和可用产能指标。
+- [x] 30 种子预算、检验与消融、归档逐条复核、工作台与学习材料。
+- [ ] 覆盖更多真实产线事件、留出算例和多平台启动测试。
+
+---
+
+# 历史快照 · 0.1 系列（以下内容不代表当前版本）
+
 ## Completed in the current snapshot
 
 - [x] Research 5+ real projects and datasets with verified licenses/links
