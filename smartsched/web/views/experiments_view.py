@@ -139,6 +139,13 @@ def render() -> None:
         )
         st.metric("预计运行次数", estimated_runs)
 
+    max_evaluations = None
+    if selected_algorithms and set(selected_algorithms) <= {"GA", "SA", "TS", "Hybrid GA+TS"}:
+        if st.checkbox("固定每次运行的候选评价次数", key="fixed_budget"):
+            max_evaluations = st.number_input("每次评价数", min_value=1, value=300, step=50)
+            st.caption("重复候选计数，时间上限仍有效。未用满评价预算的运行记为失败。")
+    else:
+        st.caption("仅选择 GA、SA、TS 或 Hybrid GA+TS 时可固定评价次数。")
     parameter_map = {}
     for name in selected_algorithms:
         if name in PARAM_SPECS:
@@ -180,6 +187,7 @@ def render() -> None:
                         seeds=tuple(range(int(st.session_state["exp_seed_count"]))),
                         parameters=parameter_map,
                         validate=True,
+                        max_evaluations=max_evaluations,
                         progress=callback,
                         instance_objects=instance_objects,
                     )

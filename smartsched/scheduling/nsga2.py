@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 import time
 from dataclasses import dataclass
@@ -180,6 +181,8 @@ class NSGA2Scheduler:
             check_objective(instance, objective)
         population_size = int(parameters.get("population_size", 50))
         generations = int(parameters.get("generations", 150))
+        if not math.isfinite(time_limit) or time_limit <= 0 or generations < 0:
+            raise ValueError("时间上限应为有限正数，迭代代数不能为负。")
         if population_size < 2:
             raise ValueError("population_size 至少为 2。")
         rng = random.Random(seed if seed is not None else 0)

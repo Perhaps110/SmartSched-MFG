@@ -258,6 +258,7 @@ class TabuSearchScheduler(BaseScheduler):
                 "iterations_completed": iterations_done,
                 "tenure": tenure,
                 "max_pair_swaps": max_pair_swaps,
+                "use_critical_path": use_critical_path,
                 "time_limit": time_limit,
                 "max_evaluations": parameters.get("max_evaluations"),
             },

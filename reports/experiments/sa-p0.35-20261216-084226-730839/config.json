@@ -1,0 +1,54 @@
+{
+  "datasets": [
+    "mk01"
+  ],
+  "algorithms": [
+    "SA"
+  ],
+  "objective": "makespan",
+  "time_limit": 30.0,
+  "max_evaluations": 300,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29
+  ],
+  "parameters": {
+    "SA": {
+      "iterations": 500,
+      "critical_probability": 0.35
+    }
+  },
+  "validate": true,
+  "input_sha256": {
+    "mk01": "db5d37bfdb46b6a5be87ae8d983e07725957206026ae8b47b8d5ab3533ab8189"
+  },
+  "custom_instances": {}
+}

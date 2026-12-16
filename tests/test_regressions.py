@@ -102,3 +102,49 @@ def test_pareto_indicators():
     assert igd(points, [[1, 2], [2, 3]]) == 0.5
     with pytest.raises(ValueError):
         hypervolume_2d(points, [1, 1])
+
+
+@pytest.mark.parametrize(("algorithm", "kwargs"), [
+    ("GA", {"population_size": 1}), ("GA", {"crossover_rate": 1.1}),
+    ("GA", {"tournament_size": 0}), ("GA", {"elitism": -1}),
+    ("SA", {"initial_temperature": float("nan")}), ("SA", {"cooling_rate": 1.1}),
+    ("SA", {"iterations": 0}), ("SA", {"markov_length": 0}),
+    ("SA", {"critical_probability": -1}), ("SA", {"minimum_temperature": 0}),
+    ("TS", {"tenure": 0}), ("TS", {"max_pair_swaps": 0}), ("TS", {"iterations": 0}),
+    ("Hybrid GA+TS", {"ga_share": 1}), ("Hybrid GA+TS", {"ts_tenure": 0}),
+    ("CP-SAT", {"relative_gap_limit": float("nan")}), ("CP-SAT", {"time_limit": -1}),
+])
+def test_invalid_search_settings(case1, algorithm, kwargs):
+    with pytest.raises(ValueError):
+        create_algorithm(algorithm).solve(case1, **kwargs)
+
+
+def test_stagnation_and_temperature_policies(case1):
+    ga = create_algorithm("GA").solve(case1, seed=3, population_size=10, generations=3,
+                                      stagnant_limit=1, max_evaluations=100)
+    assert ga.solver_metadata["phase_evaluations"]["immigrant"] > 0
+    assert ga.objective_value == 10
+    for reheat in [True, False]:
+        sa = create_algorithm("SA").solve(case1, seed=3, iterations=20, initial_rule="SPT",
+                                          initial_temperature=1, minimum_temperature=0.9,
+                                          cooling_rate=0.1, reheat=reheat)
+        assert (sa.solver_metadata["reheats"] > 0) == reheat
+        assert sa.history[-1].best_value == sa.objective_value
+        assert sa.parameters["reheat"] is reheat
+
+
+def test_resume_does_not_repeat_setup():
+    ops = tuple(Operation(str(i), "J", i, "cut", {"M": t}, setup_family="A")
+                for i, t in enumerate([8, 3]))
+    instance = Instance("setup", (Job("J", ops),), (Machine("M"),), setup_times={("A", "A"): 2})
+    scheduler = create_algorithm("MWKR")
+    original = scheduler.solve(instance).schedule
+    a = reschedule(instance, original, 3, scheduler, policy="resume", breakdowns=[Breakdown("M", 3, 5)])
+    b = reschedule(a.effective_instance, a.schedule, 7, scheduler, policy="resume",
+                   breakdowns=[Breakdown("M", 7, 9)])
+    assert b.schedule.makespan == original.makespan + 4
+    assert b.metrics.total_required_setup_time == 2
+    with pytest.raises(ValueError):
+        reschedule(b.effective_instance, b.schedule, 6, scheduler)
+    with pytest.raises(ValueError):
+        reschedule(instance, original, 3, scheduler, policy="resume", breakdowns=[Breakdown("M", 2, 5)])

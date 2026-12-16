@@ -1,0 +1,2 @@
+﻿dataset,algorithm,runs,valid_runs,error_runs,best,worst,mean,std,mean_runtime_seconds,std_runtime_seconds,reference_value,reference_type,relative_deviation_best_percent,relative_deviation_mean_percent
+mk01,SA,30,30,0,45.0,63.0,53.833333333333336,4.511161126876724,0.038113571266660526,0.007918295591695016,40.0,known_optimum,12.5,34.583333333333336

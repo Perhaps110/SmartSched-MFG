@@ -50,8 +50,7 @@ def render() -> None:
     page_header(
         "Run optimisation",
         "算法运行",
-        "算法核心独立于界面；本页只负责装配参数、调用统一接口，并把结果交给独立验证器。"
-        "同一个实例可以反复运行，结果只保存在当前会话中。",
+        f"{instance.name} · {instance.num_operations} 道工序 · {instance.num_machines} 台设备",
         chips=[
             (algorithm_name, "dark"),
             (objective.label_zh, ""),
@@ -65,7 +64,7 @@ def render() -> None:
             + "、".join(capability_label(item) for item in instance.constraints - spec.capabilities)
         )
     callout(
-        "能力声明是硬约束：算法没有显式建模的约束会直接拒绝运行，而不是悄悄忽略。"
+        "求解后自动核验工序、设备、目标值与生产指标。可在结果分析中对照基线。"
     )
 
     params = collect_algorithm_params(algorithm_name)

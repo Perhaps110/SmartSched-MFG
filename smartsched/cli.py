@@ -233,9 +233,13 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     report = validate_result(instance, Schedule(entries),
         objective=Objective(payload["objective"]) if "objective" in payload else None,
         claimed_value=payload.get("objective_value"), metrics_summary=payload.get("metrics"))
-    if payload.get("algorithm") == "CP-SAT" and payload.get("proven_optimal"):
-        meta = payload.get("solver_metadata", {})
-        if meta.get("best_bound") != payload.get("objective_value") or meta.get("relative_gap") != 0:
+    meta = payload.get("solver_metadata", {})
+    if payload.get("proven_optimal") or payload.get("status") == "optimal" or meta.get("optimality_proven"):
+        value = payload.get("objective_value")
+        if (payload.get("algorithm") != "CP-SAT" or meta.get("status") != "OPTIMAL"
+                or payload.get("status") != "optimal" or payload.get("proven_optimal") is not True
+                or meta.get("optimality_proven") is not True or value is None or abs(value) >= 2**53
+                or meta.get("best_bound") != value or meta.get("relative_gap") != 0):
             raise ValueError("最优性声明与导出的目标和下界不一致")
     print(f"可行性: {report.is_feasible}")
     for issue in report.issues:
@@ -246,7 +250,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="smartsched",
-        description="SmartSched 智能制造生产调度与优化平台命令行工具",
+        description="SmartSched MFG · 生产调度与优化实验",
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument(

@@ -57,6 +57,10 @@ def _base_layout(**kwargs) -> dict:
         },
     }
     layout.update(kwargs)
+    if layout.get("showlegend", True) and isinstance(layout.get("title"), dict):
+        # 将标题固定在图框上缘，给可切换的水平图例留出独立一行。
+        layout["margin"]["t"] = max(78, layout["margin"]["t"])
+        layout["title"].update(y=0.98, yanchor="top", yref="container")
     return layout
 
 

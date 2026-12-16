@@ -85,3 +85,23 @@ def test_data_editor_apply_buttons_reach_validated_editing_helpers() -> None:
             button.click()
             app.run()
             assert not app.exception, (page, label, [str(e) for e in app.exception])
+
+
+def test_undated_benchmark_switch_disables_edd_and_delivery_objectives():
+    app = _app()
+    app.radio(key="nav").set_value("调度参数").run()
+    app.selectbox(key="ui_algorithm").set_value("EDD").run()
+    app.radio(key="nav").set_value("数据导入导出").run()
+    app.selectbox(key="load_benchmark_name").set_value("ft06").run()
+    next(b for b in app.button if b.label == "载入该基准").click().run()
+    assert not app.exception
+    assert app.session_state["config"]["algorithm"] == "MWKR"
+    app.radio(key="nav").set_value("调度参数").run()
+    assert not any(s.startswith("EDD") for s in app.selectbox(key="ui_algorithm").options)
+    assert len(app.selectbox(key="ui_objective_value").options) == 2
+    app.radio(key="nav").set_value("算法运行").run()
+    app.button(key="run_solver").click().run()
+    app.radio(key="nav").set_value("结果分析").run()
+    assert not app.exception
+    assert app.session_state["baseline"].algorithm == "MWKR"
+    assert any("MWKR" in tab.label for tab in app.tabs)

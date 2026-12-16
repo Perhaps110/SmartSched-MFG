@@ -36,6 +36,7 @@ PARAM_SPECS: dict[str, dict[str, tuple]] = {
         "machine_mutation_rate": (float, 0.1, 0.0, 1.0, 0.01, "机器变异率", "逐工序改选可加工设备的概率。"),
     },
     "SA": {
+        "critical_probability": (float, 0.65, 0.0, 1.0, 0.05, "关键邻域概率", "尝试从关键路径生成候选的概率，0 表示仅用随机邻域。"),
         "iterations": (int, 50000, 10, 200000, 500, "最大迭代数", "时间预算先到则提前停止。"),
         "cooling_rate": (float, 0.985, 0.5, 0.9999, 0.005, "冷却率", "每个温度平台后温度乘以该系数。"),
         "machine_probability": (float, 0.2, 0.0, 1.0, 0.05, "机器邻域概率", "随机步选择设备改选的概率。"),

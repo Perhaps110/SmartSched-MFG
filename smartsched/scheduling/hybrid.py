@@ -247,6 +247,11 @@ class HybridGATScheduler(BaseScheduler):
             parameters={
                 "objective": objective.value,
                 "ga_share": ga_share,
+                "crossover_rate": crossover_rate,
+                "mutation_rate": mutation_rate,
+                "machine_mutation_rate": machine_mutation_rate,
+                "elitism": elitism,
+                "tournament_size": tournament_size,
                 "population_size": population_size,
                 "generations": generations,
                 "local_search_interval": local_search_interval,

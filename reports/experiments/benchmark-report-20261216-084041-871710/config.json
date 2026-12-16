@@ -1,0 +1,57 @@
+{
+  "datasets": [
+    "case1",
+    "case2",
+    "ft06",
+    "mk01"
+  ],
+  "algorithms": [
+    "FCFS",
+    "SPT",
+    "LPT",
+    "MWKR",
+    "CP-SAT",
+    "GA",
+    "SA",
+    "TS",
+    "Hybrid GA+TS"
+  ],
+  "objective": "makespan",
+  "time_limit": 3.0,
+  "max_evaluations": null,
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "parameters": {
+    "FCFS": {},
+    "SPT": {},
+    "LPT": {},
+    "MWKR": {},
+    "CP-SAT": {},
+    "GA": {
+      "population_size": 40,
+      "generations": 200
+    },
+    "SA": {
+      "iterations": 1500
+    },
+    "TS": {
+      "iterations": 100
+    },
+    "Hybrid GA+TS": {
+      "population_size": 30,
+      "generations": 80,
+      "ts_iterations": 50
+    }
+  },
+  "validate": true,
+  "input_sha256": {
+    "case1": "d017318123e38ec29c5ec22fcb70bd3d5a7f785e81c097fb49854901397db841",
+    "case2": "1dc7c141faf842df375712345a9fbab08686a4258aefd0f6d547197569a3eed8",
+    "ft06": "52a0eb1695edbda14579990281c047a6ad500e07f13915f56917019011994853",
+    "mk01": "db5d37bfdb46b6a5be87ae8d983e07725957206026ae8b47b8d5ab3533ab8189"
+  },
+  "custom_instances": {}
+}

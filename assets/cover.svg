@@ -1,55 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="SmartSched project cover">
-  <rect width="1280" height="640" fill="#12201D"/>
-  <g stroke="#21332E" stroke-width="1">
-    <path d="M0 120H1280M0 200H1280M0 280H1280M0 360H1280M0 440H1280M0 520H1280"/>
-    <path d="M160 0V640M320 0V640M480 0V640M640 0V640M800 0V640M960 0V640M1120 0V640"/>
-  </g>
-  <rect x="0" y="0" width="10" height="640" fill="#D39A56"/>
-  <g transform="translate(64 56)">
-    <rect width="64" height="64" fill="#0B1513"/>
-    <path d="M0 0h54l10 10v54H0z" fill="#172B26"/>
-    <rect x="13" y="16" width="24" height="7" fill="#D8A15E"/>
-    <rect x="13" y="27" width="38" height="7" fill="#F2F4EF"/>
-    <rect x="24" y="38" width="27" height="7" fill="#6FA69C"/>
-  </g>
-  <text x="148" y="82" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="28" font-weight="650" letter-spacing="6" fill="#F2F4EF">SMARTSCHED</text>
-  <text x="148" y="109" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="13" letter-spacing="1" fill="#9FB4AC">智能制造生产调度与优化平台</text>
-
-  <text x="64" y="248" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="18" letter-spacing="3" fill="#D39A56">SCHEDULING / VALIDATION / LEARNING</text>
-  <text x="64" y="326" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="54" font-weight="600" fill="#F2F4EF">从可行排程</text>
-  <text x="64" y="392" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="54" font-weight="600" fill="#F2F4EF">到可验证的优化</text>
-  <text x="66" y="438" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="16" fill="#AFC1BA">一个面向学习与研究的 JSSP / FJSP 开放工作台</text>
-  <text x="66" y="464" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="14" fill="#849B93">Independent validator · CP-SAT · GA / SA / TS · Dynamic rescheduling</text>
-
-  <g transform="translate(760 160)">
-    <rect width="456" height="336" fill="#172A25" stroke="#355047"/>
-    <text x="24" y="35" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="14" fill="#D9E4DF">PRODUCTION SCHEDULE</text>
-    <text x="432" y="35" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="12" fill="#8BA39A">t →</text>
-    <g font-family="IBM Plex Mono, monospace" font-size="12" fill="#ACC0B8">
-      <text x="24" y="92">M1</text><text x="24" y="157">M2</text><text x="24" y="222">M3</text><text x="24" y="287">M4</text>
-    </g>
-    <g>
-      <rect x="88" y="73" width="88" height="26" fill="#2F6F68"/>
-      <rect x="188" y="73" width="72" height="26" fill="#C27A3A"/>
-      <rect x="274" y="73" width="110" height="26" fill="#4F6480"/>
-      <rect x="88" y="138" width="62" height="26" fill="#C27A3A"/>
-      <rect x="162" y="138" width="118" height="26" fill="#2F6F68"/>
-      <rect x="310" y="138" width="88" height="26" fill="#657A45"/>
-      <rect x="88" y="203" width="128" height="26" fill="#4F6480"/>
-      <rect x="230" y="203" width="88" height="26" fill="#8A6247"/>
-      <rect x="336" y="203" width="74" height="26" fill="#2F6F68"/>
-      <rect x="88" y="268" width="70" height="26" fill="#657A45"/>
-      <rect x="172" y="268" width="96" height="26" fill="#6C6079"/>
-      <rect x="288" y="268" width="106" height="26" fill="#C27A3A"/>
-    </g>
-    <g stroke="#6E8A80" stroke-width="1" opacity="0.8">
-      <path d="M88 48V305M170 48V305M252 48V305M334 48V305M416 48V305"/>
-    </g>
-    <text x="24" y="323" font-family="IBM Plex Mono, monospace" font-size="10" fill="#7F978E">Cmax = 46 min · tardiness = 0 · validated</text>
-  </g>
-
-  <g transform="translate(64 552)">
-    <text font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="13" fill="#8DA39B">Open source · MIT code · CC-BY-SA-4.0 benchmark data</text>
-    <text x="784" text-anchor="end" font-family="IBM Plex Sans, Noto Sans SC, sans-serif" font-size="13" fill="#8DA39B">v0.1.0</text>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="388" viewBox="0 0 1440 388">
+<title>SmartSched MFG • Manufacturing scheduling workbench</title>
+<rect width="1440" height="388" fill="#102536"/>
+<g font-family="DejaVu Sans, sans-serif">
+<g transform="translate(64,55) scale(1.3)" fill="#21c7ad">
+<path d="M2 15 12 5h32l-8 8H15l-4 4H2ZM2 20h13l7 8H2ZM46 33 36 43H4l8-8h21l4-4h9Z"/>
+<path fill="#eca549" d="M46 20H20l7 8h19Z"/></g>
+<text x="150" y="94" fill="#9fc7cf" font-size="19" letter-spacing="4">OPERATIONS RESEARCH</text>
+<text x="58" y="212" fill="#f7fbfc" font-weight="bold" font-size="84" letter-spacing="-3">SmartSched<tspan fill="#32cbb0" font-size="54" letter-spacing="-1"> MFG</tspan></text>
+<text x="65" y="271" fill="#ebf4f6" font-size="31" font-family="Noto Sans CJK SC, sans-serif">制造调度与优化实验平台</text>
+<text x="66" y="330" fill="#9fc7cf" font-size="21">JSSP  /  FJSP    ·    CP-SAT    ·    Dynamic rescheduling</text>
+<g transform="translate(870,88)" font-family="DejaVu Sans Mono,monospace" font-size="18" fill="#9fc7cf">
+<path stroke="#345163" stroke-width="1.5" d="M0 0V224 M90 0V224 M180 0V224 M270 0V224 M360 0V224 M450 0V224 M0 224H450"/>
+<text x="-49" y="39">M1</text><text x="-49" y="114">M2</text><text x="-49" y="189">M3</text>
+<text x="-5" y="256">0</text><text x="85" y="256">2</text><text x="175" y="256">4</text><text x="265" y="256">6</text><text x="355" y="256">8</text><text x="439" y="256">10</text>
+<g fill="#28bba2"><rect y="12" width="132" height="40" rx="4"/><rect x="135" y="87" width="87" height="40" rx="4"/><rect x="360" y="162" width="87" height="40" rx="4"/></g>
+<g fill="#efab51"><rect y="87" width="87" height="40" rx="4"/><rect x="135" y="162" width="177" height="40" rx="4"/><rect x="315" y="12" width="87" height="40" rx="4"/></g>
+<g fill="#7193b5"><rect y="162" width="132" height="40" rx="4"/><rect x="135" y="12" width="177" height="40" rx="4"/><rect x="315" y="87" width="132" height="40" rx="4"/></g>
+</g></g></svg>

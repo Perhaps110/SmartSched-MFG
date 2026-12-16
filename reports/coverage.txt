@@ -1,56 +1,37 @@
-============================= test session starts ==============================
-platform linux -- Python 3.12.15, pytest-9.2.0, pluggy-1.7.0
-rootdir: /root/workspace/SmartSched
-configfile: pyproject.toml
-testpaths: tests
-plugins: anyio-4.16.0, cov-7.1.0, platformdirs-4.15.1
-collected 82 items
-
-tests/test_algorithms.py ............                                    [ 14%]
-tests/test_dataio.py ..........                                          [ 26%]
-tests/test_dynamic.py ......                                             [ 34%]
-tests/test_editing.py .........                                          [ 45%]
-tests/test_encoding.py .......                                           [ 53%]
-tests/test_experiments.py ...                                            [ 57%]
-tests/test_generator_cli.py ....                                         [ 62%]
-tests/test_metrics.py ......                                             [ 69%]
-tests/test_models.py ........                                            [ 79%]
-tests/test_validator.py .........                                        [ 90%]
-tests/test_visualization.py ....                                         [ 95%]
-tests/test_web.py ....                                                   [100%]
-
+........................................................................ [ 56%]
+........................................................                 [100%]
 ================================ tests coverage ================================
-_______________ coverage: platform linux, python 3.12.15-final-0 _______________
+_______________ coverage: platform linux, python 3.12.14-final-0 _______________
 
 Name                                   Stmts   Miss  Cover   Missing
 --------------------------------------------------------------------
-smartsched/benchmark.py                  181     30    83%   31-32, 38, 98, 100, 118, 126, 135, 173, 181, 186-187, 206, 212, 218, 248, 251, 254, 280, 294, 298, 311-321
+smartsched/benchmark.py                  183     30    84%   33-34, 40, 100, 102, 120, 128, 137, 175, 183, 188-189, 208, 214, 220, 250, 253, 256, 282, 296, 300, 313-323
 smartsched/cases.py                       45      3    93%   404-405, 411
-smartsched/dataio.py                     208     33    84%   96-98, 121-122, 188, 191-192, 243, 258, 262, 266-269, 271, 438, 442, 534-537, 546-548, 552-560
-smartsched/dynamic.py                    144      9    94%   52, 80-81, 98, 102-103, 133, 140, 157
+smartsched/dataio.py                     208     32    85%   97-99, 122-123, 194-195, 249, 264, 268, 272-275, 277, 446, 450, 543-546, 555-557, 561-569
+smartsched/dynamic.py                    209     15    93%   36, 38, 61, 84, 88-89, 110, 123, 146, 153, 250, 252, 270, 343, 349
 smartsched/editing.py                    195     17    91%   30-31, 48-49, 80, 122, 165, 167, 205, 255, 269, 271, 312, 334, 341, 353, 381
-smartsched/experiments.py                185     27    85%   36, 42-43, 98, 106, 111-112, 117, 135, 137, 139, 141, 144-146, 148, 179, 231, 239-240, 262, 292, 303, 318, 336, 448-449
+smartsched/experiments.py                300     49    84%   40, 46-47, 79-80, 95-96, 101-102, 148, 154, 159-160, 162, 167, 186, 188, 190, 192, 194, 196, 199-201, 203, 207, 210, 212, 228, 254, 320, 331, 338, 342-343, 379, 397, 421, 439, 446, 449, 538, 564-565, 594, 605, 609, 616, 618
 smartsched/generator.py                   51      6    88%   37, 39, 41, 43, 45, 47
-smartsched/metrics.py                    183     13    93%   95, 113, 116-123, 163, 204, 220-221, 225
-smartsched/models.py                     266     35    87%   62, 64, 70, 103, 105, 107, 113, 121, 128-129, 163, 165, 179, 184, 196, 211, 213, 215, 244, 246, 248, 255, 273, 313, 404, 406, 414, 439-444, 455-456
+smartsched/metrics.py                    200     13    94%   114, 132, 135-140, 176, 215, 231-232, 234
+smartsched/models.py                     270     35    87%   62, 64, 70, 103, 105, 107, 113, 121, 128-129, 165, 167, 181, 186, 189, 201, 216, 218, 220, 249, 251, 253, 260, 278, 318, 411, 413, 446-451, 462-463
 smartsched/results.py                     39      4    90%   54, 57-69
-smartsched/scheduling/base.py             24      1    96%   28
-smartsched/scheduling/brute_force.py      76      6    92%   75, 129-134
-smartsched/scheduling/cpsat.py           206     11    95%   57, 101, 196, 202, 220, 229, 234, 251, 257, 351, 415
-smartsched/scheduling/dispatch.py         28      1    96%   37
-smartsched/scheduling/encoding.py        144     12    92%   72, 139, 145, 147, 174, 181-183, 195, 280-282
-smartsched/scheduling/ga.py              132      6    95%   76, 146, 148, 167, 188, 221
-smartsched/scheduling/hybrid.py           42      2    95%   37, 52
-smartsched/scheduling/moves.py            48      2    96%   14, 69
-smartsched/scheduling/nsga2.py           198      7    96%   118, 164, 173, 175, 179, 217, 262
+smartsched/scheduling/base.py             31      2    94%   16, 41
+smartsched/scheduling/brute_force.py      77      6    92%   76, 131-136
+smartsched/scheduling/cpsat.py           218      9    96%   58, 67, 209, 215, 242, 247, 262, 367, 438
+smartsched/scheduling/dispatch.py         29      1    97%   37
+smartsched/scheduling/encoding.py        459     28    94%   73, 149, 155, 157, 221, 242-246, 500-504, 544-546, 563, 565, 624, 626, 645, 680, 693, 742-744
+smartsched/scheduling/ga.py              143     10    93%   72-77, 183, 202, 218, 227
+smartsched/scheduling/hybrid.py          132      8    94%   41, 44, 48, 52, 109, 111, 113, 157
+smartsched/scheduling/moves.py           200     19    90%   14, 69, 124, 131, 135-141, 148, 226, 234, 240, 247, 250, 281, 292, 298
+smartsched/scheduling/nsga2.py           206      9    96%   122, 168, 177, 179, 185, 187, 221, 225, 268
 smartsched/scheduling/registry.py         46      2    96%   76, 82
-smartsched/scheduling/sa.py               81      7    91%   50, 52, 57-58, 109, 138, 144
-smartsched/scheduling/ts.py              106     10    91%   62, 64, 66, 73, 104, 117, 151, 153, 190, 196
-smartsched/validator.py                  144      5    97%   128, 238, 262-264
-smartsched/visualization.py              168      7    96%   91, 460, 509, 588-591
+smartsched/scheduling/sa.py              104      1    99%   87
+smartsched/scheduling/ts.py              130      7    95%   82-83, 103, 113, 166, 184, 187
+smartsched/statistics.py                  56      4    93%   18, 24, 26, 54
+smartsched/validator.py                  202      2    99%   138, 243
+smartsched/visualization.py              171      7    96%   95, 464, 513, 592-595
 --------------------------------------------------------------------
-TOTAL                                   2969    256    91%
+TOTAL                                   3933    319    92%
 
 4 files skipped due to complete coverage.
-Coverage XML written to file reports/coverage.xml
-============================= 82 passed in 24.54s ==============================
+128 passed in 31.92s
