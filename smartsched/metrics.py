@@ -168,6 +168,12 @@ def wip_profile(instance: Instance, schedule: Schedule) -> tuple[list[tuple[int,
     are excluded.
     """
     by_operation, _ = _operation_maps(instance, schedule)
+    return _wip_from_entries(instance, by_operation, schedule.makespan)
+
+
+def _wip_from_entries(
+    instance: Instance, by_operation: Mapping[str, ScheduleEntry], horizon: int
+) -> tuple[list[tuple[int, int]], int, float]:
     events: dict[int, int] = {}
     for job in instance.jobs:
         first = by_operation.get(job.operations[0].id)
@@ -190,7 +196,6 @@ def wip_profile(instance: Instance, schedule: Schedule) -> tuple[list[tuple[int,
         if not points and time > 0:
             points.append((0, 0))
         points.append((time, current))
-    horizon = schedule.makespan
     if horizon > 0:
         area += current * (horizon - previous_time)
     return points, max_wip, area / horizon if horizon else 0.0
@@ -203,8 +208,9 @@ def compute_metrics(instance: Instance, schedule: Schedule) -> Metrics:
     duplicate, missing or unknown operations raise a validation error.
     """
     by_operation, by_machine = _operation_maps(instance, schedule)
-    expected = {op.id for op in instance.operations}
-    actual = set(by_operation)
+    operations = instance.operation_index
+    expected = operations.keys()
+    actual = by_operation.keys()
     if expected != actual:
         missing = sorted(expected - actual)
         extra = sorted(actual - expected)
@@ -265,15 +271,11 @@ def compute_metrics(instance: Instance, schedule: Schedule) -> Metrics:
         available[machine.id] = capacity
         available_idle[machine.id] = capacity - busy
         available_utilization[machine.id] = busy / capacity if capacity else None
-        required_setup = 0
-        if entries:
-            first_operation = instance.operation_index[entries[0].operation_id]
-            required_setup = instance.setup_time(machine.initial_family, first_operation.setup_family)
-        for previous, current in zip(entries, entries[1:]):
-            prev_op = instance.operation_index[previous.operation_id]
-            curr_op = instance.operation_index[current.operation_id]
-            required_setup += instance.setup_time(prev_op.setup_family, curr_op.setup_family)
-        total_required_setup += required_setup
+        previous_family = machine.initial_family
+        for entry in entries:
+            family = operations[entry.operation_id].setup_family
+            total_required_setup += instance.setup_time(previous_family, family)
+            previous_family = family
 
     loads = list(processing_by_machine.values())
     bottleneck_machine = max(instance.machines, key=lambda m: (processing_by_machine[m.id], m.id)).id
@@ -282,7 +284,7 @@ def compute_metrics(instance: Instance, schedule: Schedule) -> Metrics:
     load_balance_rate = sum(loads) / (len(loads) * max(loads)) if max(loads) > 0 else 1.0
     load_cv = pstdev(loads) / mean_load if mean_load > 0 else 0.0
 
-    _, max_wip, average_wip = wip_profile(instance, schedule)
+    _, max_wip, average_wip = _wip_from_entries(instance, by_operation, horizon)
     job_flow_total = sum(job_flow_times.values())
     on_time_rate = (jobs_with_due - tardy_jobs) / jobs_with_due if jobs_with_due else None
 
@@ -327,12 +329,13 @@ def setup_gap_before(instance: Instance, schedule: Schedule) -> dict[str, int]:
     chart without pretending that setup is a separate resource-consuming task.
     """
     _, by_machine = _operation_maps(instance, schedule)
+    operations = instance.operation_index
     gaps: dict[str, int] = {}
     for machine in instance.machines:
         entries = by_machine.get(machine.id, [])
         previous_family = machine.initial_family
         for entry in entries:
-            operation = instance.operation_index[entry.operation_id]
+            operation = operations[entry.operation_id]
             gaps[entry.operation_id] = instance.setup_time(previous_family, operation.setup_family)
             previous_family = operation.setup_family
     return gaps

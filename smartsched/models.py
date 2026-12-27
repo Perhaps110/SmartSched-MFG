@@ -58,7 +58,7 @@ class UnavailableInterval:
     reason: str = ""
 
     def __post_init__(self) -> None:
-        if not isinstance(self.start, int) or not isinstance(self.end, int):
+        if type(self.start) is not int or type(self.end) is not int:
             raise InstanceError("设备不可用时间必须是整数。")
         if self.start < 0:
             raise InstanceError("设备不可用时间不能为负数。")
@@ -103,8 +103,8 @@ class Operation:
             raise InstanceError("工序编号不能为空。")
         if not self.job_id:
             raise InstanceError("工序必须属于一个工件。")
-        if self.sequence < 0:
-            raise InstanceError("工序序号不能为负数。")
+        if type(self.sequence) is not int or self.sequence < 0:
+            raise InstanceError("工序序号必须是非负整数。")
         if not self.processing_times:
             raise InstanceError(f"工序 {self.id} 至少需要一台可加工设备。")
         clean: dict[str, int] = {}
@@ -177,15 +177,15 @@ class Job:
                 raise InstanceError(
                     f"工序 {op.id} 的 job_id={op.job_id!r} 与所属工件 {self.id!r} 不一致。"
                 )
-        if self.release_time < 0:
-            raise InstanceError("工件释放时间不能为负数。")
-        if not isinstance(self.priority, int) or self.priority < 1:
+        if type(self.release_time) is not int or self.release_time < 0:
+            raise InstanceError("工件释放时间必须是非负整数。")
+        if type(self.priority) is not int or self.priority < 1:
             raise InstanceError("工件优先级必须是不小于 1 的整数。")
         origin = self.original_release_time
         if origin is not None and (type(origin) is not int or not 0 <= origin <= self.release_time):
             raise InstanceError("原订单释放时间必须在 0 和实际释放时间之间。")
         if self.due_date is not None:
-            if not isinstance(self.due_date, int):
+            if type(self.due_date) is not int:
                 raise InstanceError("交货期必须是整数或 None。")
             if self.due_date < (self.release_time if origin is None else origin):
                 raise InstanceError(
@@ -214,8 +214,8 @@ class Machine:
     def __post_init__(self) -> None:
         if not self.id:
             raise InstanceError("设备编号不能为空。")
-        if self.available_from < 0:
-            raise InstanceError("设备可用起始时间不能为负数。")
+        if type(self.available_from) is not int or self.available_from < 0:
+            raise InstanceError("设备可用起始时间必须是非负整数。")
         if not self.initial_family:
             raise InstanceError("设备的初始换型族不能为空。")
         intervals = tuple(sorted(self.unavailable, key=lambda item: item.start))
@@ -291,7 +291,7 @@ class Instance:
 
     @property
     def operation_index(self) -> dict[str, Operation]:
-        return {op.id: op for op in self.operations}
+        return {op.id: op for job in self.jobs for op in job.operations}
 
     @property
     def job_index(self) -> dict[str, Job]:

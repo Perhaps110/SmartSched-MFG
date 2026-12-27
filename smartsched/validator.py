@@ -15,7 +15,7 @@ from math import isclose, isfinite, sqrt
 from typing import Iterable, Mapping
 
 from .exceptions import ScheduleValidationError
-from .models import Instance, Objective, Schedule, ScheduleEntry
+from .models import Instance, Objective, Operation, Schedule, ScheduleEntry
 
 
 @dataclass(frozen=True)
@@ -56,8 +56,55 @@ def _add(
     issues.append(ValidationIssue(code=code, message=message, operation_id=operation_id))
 
 
+def _check_resume_groups(
+    instance: Instance,
+    operations: Mapping[str, Operation],
+    entries: Mapping[str, ScheduleEntry],
+    issues: list[ValidationIssue],
+) -> None:
+    """按工艺路线和设备日历独立核对已声明的中断续做片段。"""
+    groups = instance.metadata.get("resume_groups", {})
+    if not isinstance(groups, Mapping):
+        _add(issues, "INVALID_RESUME_GROUP", "resume_groups 必须是工序编号到片段列表的映射。")
+        return
+    if not groups:
+        return
+
+    # 相邻的停机窗口之间没有可用工时，倒序扫描可一次确定真正的复机时刻。
+    restart: dict[tuple[str, int], int] = {}
+    for machine in instance.machines:
+        for stop in reversed(machine.unavailable):
+            restart[machine.id, stop.start] = restart.get((machine.id, stop.end), stop.end)
+
+    seen: set[str] = set()
+    for root, ids in groups.items():
+        if not isinstance(ids, (list, tuple)) or len(ids) < 2 or ids[0] != root:
+            _add(issues, "INVALID_RESUME_GROUP", "续做组须以原工序编号开头，且至少包含两个片段。")
+            continue
+        previous: ScheduleEntry | None = None
+        for key in ids:
+            if not isinstance(key, str) or key not in entries or key in seen:
+                _add(issues, "INVALID_RESUME_GROUP", f"续做组 {root} 含无效或重复的片段编号。")
+                break
+            seen.add(key)
+            current = entries[key]
+            if previous is not None:
+                if (
+                    current.job_id != previous.job_id
+                    or operations[key].sequence != operations[previous.operation_id].sequence + 1
+                ):
+                    _add(issues, "INVALID_RESUME_GROUP", f"续做组 {root} 在工艺路线中不连续。", key)
+                    break
+                if (
+                    current.machine_id != previous.machine_id
+                    or current.start != restart.get((previous.machine_id, previous.end))
+                ):
+                    _add(issues, "RESUME_VIOLATION", f"片段 {key} 必须在原机复机后立即续做。", key)
+            previous = current
+
+
 def validate_schedule(instance: Instance, schedule: Schedule) -> ValidationReport:
-    """Check completeness, precedence, capacity, eligibility, setup and downtime.
+    """Check completeness, precedence, capacity, eligibility, setup, downtime and resumption.
 
     The returned report is exhaustive rather than fail-fast, which makes it
     useful for debugging an algorithm's output.  Call
@@ -225,19 +272,29 @@ def validate_schedule(instance: Instance, schedule: Schedule) -> ValidationRepor
                         f"实际间隔 {current.start - previous.end}。",
                         current.operation_id,
                     )
-        for interval in machine.unavailable:
-            for entry in rows:
-                if entry.start < interval.end and entry.end > interval.start:
-                    _add(
-                        issues,
-                        "DOWNTIME_VIOLATION",
-                        f"工序 {entry.operation_id} 与设备 {machine.id} 的"
-                        f"不可用区间 [{interval.start}, {interval.end}) 冲突。",
-                        entry.operation_id,
-                    )
+        # 工序和停机窗口均按开始时间排序，已结束的停机不再影响后续工序。
+        stops = machine.unavailable
+        if not stops:
+            continue
+        first = 0
+        for entry in rows:
+            while first < len(stops) and stops[first].end <= entry.start:
+                first += 1
+            for index in range(first, len(stops)):
+                interval = stops[index]
+                if interval.start >= entry.end:
+                    break
+                _add(
+                    issues,
+                    "DOWNTIME_VIOLATION",
+                    f"工序 {entry.operation_id} 与设备 {machine.id} 的"
+                    f"不可用区间 [{interval.start}, {interval.end}) 冲突。",
+                    entry.operation_id,
+                )
 
     # --- final consistency checks ---------------------------------------
     if schedule.entries and not issues:
+        _check_resume_groups(instance, operations, entries, issues)
         actual_makespan = max(entry.end for entry in schedule.entries)
         if schedule.makespan != actual_makespan:
             _add(
@@ -274,13 +331,14 @@ def _audit_metrics(instance: Instance, schedule: Schedule) -> dict[str, object]:
     load: dict[str, int] = {}
     available: dict[str, int] = {}
     setup = 0
+    operations = instance.operation_index
     for machine in instance.machines:
         mid = machine.id
         load[mid] = 0
         previous_family = machine.initial_family
         for row in sorted(by_machine[mid], key=lambda x: x.start):
             load[mid] += row.end - row.start
-            family = instance.operation_index[row.operation_id].setup_family
+            family = operations[row.operation_id].setup_family
             setup += instance.setup_times.get((previous_family, family), 0)
             previous_family = family
 

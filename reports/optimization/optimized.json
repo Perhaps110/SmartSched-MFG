@@ -1,0 +1,89 @@
+{
+  "python": "3.12.7",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+  "packages": {
+    "ortools": "9.15.6755",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "streamlit": "1.68.0"
+  },
+  "core_sha256": "15c59081abe97f1cc83f68b428be02568590c47be54f75257c3543ccaa3ec8a9",
+  "checked": {
+    "cases": 18,
+    "plans": 360,
+    "sha256": "36f450c77f7db63de686947f368cc52990cbdce4ca16f24cd7a8190ca21de054"
+  },
+  "timings": {
+    "ta01js_fast_30": {
+      "loops": 5,
+      "samples_ms": [
+        3.91198,
+        3.80884,
+        3.74292,
+        3.94884,
+        3.92736,
+        3.71952,
+        3.9084
+      ],
+      "median_ms": 3.9084,
+      "sha256": "ad495f0ee1e0397d5fb9bf57fdfc9962aefa54a17618bd219c7419114d6f5f80"
+    },
+    "ta01js_decode_30": {
+      "loops": 2,
+      "samples_ms": [
+        15.1215,
+        16.18325,
+        16.0044,
+        16.11885,
+        16.07105,
+        15.61095,
+        16.4706
+      ],
+      "median_ms": 16.07105,
+      "sha256": "c6d0c2a9b7ffd65f5d0321c590ed45d19368f1c01c960d89b150b976a2d50b1b"
+    },
+    "case2_nsga2": {
+      "loops": 1,
+      "samples_ms": [
+        46.9879,
+        43.006,
+        43.0113,
+        40.65,
+        42.6662,
+        55.0294,
+        41.7837
+      ],
+      "median_ms": 43.006,
+      "sha256": "701feadfecddb8eff651537cc3a2e5914f8bae88234c92b2d13ec1ec31886493"
+    },
+    "metrics_1000": {
+      "loops": 1,
+      "samples_ms": [
+        1.2477,
+        1.1267,
+        1.2019,
+        1.3081,
+        1.1395,
+        1.105,
+        1.1127
+      ],
+      "median_ms": 1.1395,
+      "sha256": "01a7da1b4363f9500110c4ca87b277394b0c1f9833951872221ab919d9b25eed"
+    },
+    "audit_1000": {
+      "loops": 1,
+      "samples_ms": [
+        3.2582,
+        3.2562,
+        3.4013,
+        3.728,
+        4.1102,
+        3.34,
+        3.3122
+      ],
+      "median_ms": 3.34,
+      "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    }
+  }
+}

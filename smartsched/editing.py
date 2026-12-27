@@ -43,6 +43,10 @@ def _text_or(value: Any, default: str) -> str:
 def _integer(value: Any, field: str) -> int:
     if _missing(value):
         raise InstanceError(f"字段 {field} 不能为空。")
+    if isinstance(value, bool):
+        raise InstanceError(f"字段 {field} 必须是整数。")
+    if isinstance(value, int):
+        return value
     try:
         number = float(value)
     except (TypeError, ValueError) as exc:
@@ -80,7 +84,8 @@ def apply_order_edits(instance: Instance, frame: pd.DataFrame) -> Instance:
         raise InstanceError("订单号不能为空。")
     if len(ids) != len(set(ids)):
         raise InstanceError("订单号在表格中重复。")
-    original_ids = set(instance.job_index)
+    jobs = instance.job_index
+    original_ids = jobs.keys()
     if set(ids) != original_ids:
         missing = sorted(original_ids - set(ids))
         added = sorted(set(ids) - original_ids)
@@ -90,7 +95,7 @@ def apply_order_edits(instance: Instance, frame: pd.DataFrame) -> Instance:
         )
     new_jobs = []
     for row in rows:
-        job = instance.job_index[str(row["job_id"])]
+        job = jobs[str(row["job_id"])]
         new_jobs.append(
             replace(
                 job,
@@ -165,7 +170,8 @@ def apply_machine_edits(instance: Instance, frame: pd.DataFrame) -> Instance:
         raise InstanceError("设备编号不能为空。")
     if len(ids) != len(set(ids)):
         raise InstanceError("设备编号在表格中重复。")
-    original_ids = set(instance.machine_index)
+    machines = instance.machine_index
+    original_ids = machines.keys()
     if set(ids) != original_ids:
         missing = sorted(original_ids - set(ids))
         added = sorted(set(ids) - original_ids)
@@ -175,7 +181,7 @@ def apply_machine_edits(instance: Instance, frame: pd.DataFrame) -> Instance:
         )
     new_machines = []
     for row in rows:
-        machine = instance.machine_index[str(row["machine_id"])]
+        machine = machines[str(row["machine_id"])]
         new_machines.append(
             replace(
                 machine,

@@ -1,0 +1,59 @@
+[
+  {
+    "archive": "benchmark-report-20261216-084041-871710",
+    "validated": 108
+  },
+  {
+    "archive": "fixed-evaluations-20261216-084009-343523",
+    "validated": 480,
+    "rerun_checked": 480,
+    "mismatch_rows": [],
+    "same_schedules": 480
+  },
+  {
+    "archive": "sa-p0.0-20261216-084224-545652",
+    "validated": 30,
+    "rerun_checked": 30,
+    "mismatch_rows": [],
+    "same_schedules": 30
+  },
+  {
+    "archive": "sa-p0.35-20261216-084226-730839",
+    "validated": 30,
+    "rerun_checked": 30,
+    "mismatch_rows": [],
+    "same_schedules": 30
+  },
+  {
+    "archive": "sa-p1.0-20261216-084230-800509",
+    "validated": 30,
+    "rerun_checked": 30,
+    "mismatch_rows": [],
+    "same_schedules": 30
+  },
+  {
+    "datasets": [
+      "case1",
+      "ft06",
+      "mk01"
+    ],
+    "algorithms": [
+      "FCFS",
+      "MWKR",
+      "CP-SAT",
+      "GA",
+      "SA",
+      "TS",
+      "Hybrid GA+TS"
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "completed_runs": 63,
+    "verified_runs": 63,
+    "error_runs": 0,
+    "config_sha256": "793b70d89803f843e3dbb4e98908a15e02b84fe6521a029dccbe184d8635af68"
+  }
+]

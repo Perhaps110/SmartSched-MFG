@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的基本风格，版本号采用语义化版本。
 
+## [Unreleased]
+
+- Validate integer input and reject conflicting job, machine, operation and setup records in JSON, CSV and Excel imports.
+- Check uninterrupted resumption on the original machine after repairs and cross-check experiment rows against their protocol and recorded schedules.
+- Preserve GA stagnation settings, SA temperature calibration and Hybrid tabu settings for deterministic replay under a fixed evaluation budget.
+- Skip impossible insertion gaps, compare each NSGA-II pair once and reuse operation indexes during metric calculation and validation. See the [local verification results](docs/verification_report.md).
+
 ## [0.2.0]
 
 - SmartSched MFG branding, local workbench, bundled benchmark and teaching resources.

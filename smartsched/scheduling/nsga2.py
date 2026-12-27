@@ -77,12 +77,6 @@ class _Individual:
     crowding: float = 0.0
 
 
-def _dominates(left: Sequence[float], right: Sequence[float]) -> bool:
-    return all(a <= b for a, b in zip(left, right)) and any(
-        a < b for a, b in zip(left, right)
-    )
-
-
 def _fast_non_dominated_sort(
     population: list[_Individual],
 ) -> list[list[_Individual]]:
@@ -90,12 +84,17 @@ def _fast_non_dominated_sort(
     dominated_count = [0] * len(population)
     first_front: list[int] = []
     for i, individual_i in enumerate(population):
-        for j, individual_j in enumerate(population):
-            if i == j:
+        # 求解入口限定两个最小化目标。每对只比较一次，同时维护两侧的支配关系。
+        ax, ay = individual_i.values
+        for j in range(i + 1, len(population)):
+            bx, by = population[j].values
+            if ax == bx and ay == by:
                 continue
-            if _dominates(individual_i.values, individual_j.values):
+            if ax <= bx and ay <= by:
                 domination_sets[i].append(j)
-            elif _dominates(individual_j.values, individual_i.values):
+                dominated_count[j] += 1
+            elif bx <= ax and by <= ay:
+                domination_sets[j].append(i)
                 dominated_count[i] += 1
         if dominated_count[i] == 0:
             individual_i.rank = 0
