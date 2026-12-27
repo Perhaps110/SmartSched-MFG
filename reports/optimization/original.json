@@ -1,0 +1,89 @@
+{
+  "python": "3.12.7",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+  "packages": {
+    "ortools": "9.15.6755",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "streamlit": "1.68.0"
+  },
+  "core_sha256": "29de8556401eb36b09bbf7cf7cb17924f03e27ff312f9de058c5bc3d550e007c",
+  "checked": {
+    "cases": 18,
+    "plans": 360,
+    "sha256": "36f450c77f7db63de686947f368cc52990cbdce4ca16f24cd7a8190ca21de054"
+  },
+  "timings": {
+    "ta01js_fast_30": {
+      "loops": 5,
+      "samples_ms": [
+        10.32166,
+        10.39482,
+        9.60098,
+        10.27184,
+        11.20904,
+        9.7739,
+        9.96888
+      ],
+      "median_ms": 10.27184,
+      "sha256": "ad495f0ee1e0397d5fb9bf57fdfc9962aefa54a17618bd219c7419114d6f5f80"
+    },
+    "ta01js_decode_30": {
+      "loops": 2,
+      "samples_ms": [
+        35.99505,
+        33.45105,
+        35.9573,
+        35.82405,
+        33.53275,
+        33.18355,
+        33.3425
+      ],
+      "median_ms": 33.53275,
+      "sha256": "c6d0c2a9b7ffd65f5d0321c590ed45d19368f1c01c960d89b150b976a2d50b1b"
+    },
+    "case2_nsga2": {
+      "loops": 1,
+      "samples_ms": [
+        195.0599,
+        206.979,
+        199.5901,
+        200.8253,
+        218.6632,
+        199.952,
+        202.1306
+      ],
+      "median_ms": 200.8253,
+      "sha256": "701feadfecddb8eff651537cc3a2e5914f8bae88234c92b2d13ec1ec31886493"
+    },
+    "metrics_1000": {
+      "loops": 1,
+      "samples_ms": [
+        148.4102,
+        151.7006,
+        152.4007,
+        162.7158,
+        156.7753,
+        148.8599,
+        152.8098
+      ],
+      "median_ms": 152.4007,
+      "sha256": "01a7da1b4363f9500110c4ca87b277394b0c1f9833951872221ab919d9b25eed"
+    },
+    "audit_1000": {
+      "loops": 1,
+      "samples_ms": [
+        76.1851,
+        79.4824,
+        74.8325,
+        75.1512,
+        74.5129,
+        75.5447,
+        76.9671
+      ],
+      "median_ms": 75.5447,
+      "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    }
+  }
+}

@@ -5,10 +5,12 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Mapping
 
-from .exceptions import DataFormatError
+from .exceptions import DataFormatError, InstanceError
 from .metrics import setup_gap_before
 from .models import (
     DEFAULT_SETUP_FAMILY,
@@ -24,6 +26,42 @@ from .models import (
 INSTANCE_SCHEMA = "smartsched.instance/v1"
 
 
+def _integer(value: Any, field: str) -> int:
+    """接受 3、3.0 等整数表示，禁止截短小数或把布尔值当作工时。"""
+    if type(value) is int:
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        try:
+            # 保留十进制原值，避免经浮点转换把小数或大整数舍入。
+            number = Decimal(value)
+            if math.isfinite(number) and number == number.to_integral_value():
+                return int(number)
+        except (InvalidOperation, ValueError):
+            pass
+    raise DataFormatError(f"字段 {field} 必须是整数：{value!r}")
+
+
+def _optional_int(value: Any, field: str, default: int | None = None) -> int | None:
+    return default if value is None or value == "" else _integer(value, field)
+
+
+def _identifier(value: Any, field: str) -> str:
+    if value is None or not str(value).strip():
+        raise DataFormatError(f"字段 {field} 不能为空。")
+    return str(value)
+
+
+def _add_setup(
+    matrix: dict[tuple[str, str], int], source: Any, target: Any, duration: Any
+) -> None:
+    key = (_identifier(source, "from_family"), _identifier(target, "to_family"))
+    if key in matrix:
+        raise DataFormatError(f"重复的换型时间：{key[0]} → {key[1]}。")
+    matrix[key] = _integer(duration, "setup_times.duration")
+
+
 def instance_from_dict(data: Mapping[str, Any]) -> Instance:
     """Parse the documented ``smartsched.instance/v1`` JSON structure."""
     try:
@@ -36,16 +74,16 @@ def instance_from_dict(data: Mapping[str, Any]) -> Instance:
         for item in machines_raw:
             machines.append(
                 Machine(
-                    id=str(item["id"]),
+                    id=_identifier(item["id"], "machine_id"),
                     name=str(item.get("name", "")),
-                    available_from=int(item.get("available_from", 0)),
+                    available_from=_integer(item.get("available_from", 0), "available_from"),
                     initial_family=str(
                         item.get("initial_family", INITIAL_SETUP_FAMILY)
                     ),
                     unavailable=tuple(
                         UnavailableInterval(
-                            start=int(interval["start"]),
-                            end=int(interval["end"]),
+                            start=_integer(interval["start"], "start"),
+                            end=_integer(interval["end"], "end"),
                             reason=str(interval.get("reason", "")),
                         )
                         for interval in item.get("unavailable", [])
@@ -54,16 +92,15 @@ def instance_from_dict(data: Mapping[str, Any]) -> Instance:
             )
         jobs = []
         for job_item in data["jobs"]:
+            job_id = _identifier(job_item["id"], "job_id")
             operations = tuple(
                 Operation(
-                    id=str(operation["id"]),
-                    job_id=str(job_item["id"]),
-                    sequence=int(
-                        operation.get("sequence", operation_index)
-                    ),
+                    id=_identifier(operation["id"], "operation_id"),
+                    job_id=job_id,
+                    sequence=_integer(operation.get("sequence", operation_index), "sequence"),
                     name=str(operation.get("name", "")),
                     processing_times={
-                        str(machine_id): int(duration)
+                        _identifier(machine_id, "machine_id"): _integer(duration, "processing_times")
                         for machine_id, duration in operation[
                             "processing_times"
                         ].items()
@@ -78,30 +115,29 @@ def instance_from_dict(data: Mapping[str, Any]) -> Instance:
             )
             jobs.append(
                 Job(
-                    id=str(job_item["id"]),
+                    id=job_id,
                     operations=operations,
                     name=str(job_item.get("name", "")),
-                    release_time=int(job_item.get("release_time", 0)),
-                    original_release_time=job_item.get("original_release_time"),
-                    due_date=(
-                        None
-                        if job_item.get("due_date") is None
-                        else int(job_item["due_date"])
+                    release_time=_integer(job_item.get("release_time", 0), "release_time"),
+                    original_release_time=_optional_int(
+                        job_item.get("original_release_time"), "original_release_time"
                     ),
-                    priority=int(job_item.get("priority", 1)),
+                    due_date=_optional_int(job_item.get("due_date"), "due_date"),
+                    priority=_integer(job_item.get("priority", 1), "priority"),
                 )
             )
         setup_times: dict[tuple[str, str], int] = {}
         raw_setup = data.get("setup_times", [])
         if isinstance(raw_setup, Mapping):
             for key, value in raw_setup.items():
-                if isinstance(key, (list, tuple)) and len(key) == 2:
-                    setup_times[(str(key[0]), str(key[1]))] = int(value)
-        else:
+                if not isinstance(key, tuple) or len(key) != 2:
+                    raise DataFormatError("JSON 的 setup_times 请使用含 from、to、duration 的数组。")
+                _add_setup(setup_times, key[0], key[1], value)
+        elif isinstance(raw_setup, (list, tuple)):
             for item in raw_setup:
-                setup_times[(str(item["from"]), str(item["to"]))] = int(
-                    item["duration"]
-                )
+                _add_setup(setup_times, item["from"], item["to"], item["duration"])
+        else:
+            raise DataFormatError("setup_times 必须是换型记录数组。")
         return Instance(
             name=name,
             jobs=tuple(jobs),
@@ -186,13 +222,46 @@ def operations_to_csv(instance: Instance) -> str:
     return buffer.getvalue()
 
 
-def _optional_int(value: Any, *, field: str) -> int | None:
-    if value is None or value == "":
-        return None
-    try:
-        return int(float(value))
-    except (TypeError, ValueError) as exc:
-        raise DataFormatError(f"字段 {field} 不是整数：{value!r}") from exc
+def _job_fields(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "name": str(row.get("job_name") or ""),
+        "release_time": _optional_int(row.get("release_time"), "release_time", 0),
+        "original_release_time": _optional_int(row.get("original_release_time"), "original_release_time"),
+        "due_date": _optional_int(row.get("due_date"), "due_date"),
+        "priority": _optional_int(row.get("priority"), "priority", 1),
+    }
+
+
+def _add_operation(
+    operations: dict[int, dict[str, Any]], row: Mapping[str, Any], sequence_field: str
+) -> None:
+    """CSV 和 Excel 均按工序序号合并候选设备，不允许后续行改写工序。"""
+    sequence = _integer(row[sequence_field], sequence_field)
+    machine_id = _identifier(row["machine_id"], "machine_id")
+    fields = {
+        "id": _identifier(row["operation_id"], "operation_id"),
+        "name": str(row.get("operation_name") or ""),
+        "setup_family": str(row.get("setup_family") or DEFAULT_SETUP_FAMILY),
+    }
+    operation = operations.setdefault(sequence, {**fields, "processing_times": {}})
+    for key, value in fields.items():
+        if operation[key] != value:
+            raise DataFormatError(f"工序序号 {sequence} 的 {key} 不一致。")
+    times = operation["processing_times"]
+    if machine_id in times:
+        raise DataFormatError(f"工序 {fields['id']} 重复给出设备 {machine_id} 的加工时间。")
+    times[machine_id] = _integer(row["duration"], "duration")
+
+
+def _build_job(job_id: str, fields: dict[str, Any], operations: dict[int, dict[str, Any]]) -> Job:
+    return Job(
+        id=job_id,
+        operations=tuple(
+            Operation(job_id=job_id, sequence=seq, **values)
+            for seq, values in sorted(operations.items())
+        ),
+        **fields,
+    )
 
 
 def instance_from_csv_text(
@@ -216,105 +285,50 @@ def instance_from_csv_text(
         raise DataFormatError(
             f"CSV 缺少必要列：{sorted(required - set(reader.fieldnames or []))}"
         )
+    if len(set(reader.fieldnames)) != len(reader.fieldnames):
+        raise DataFormatError("CSV 存在重复列名。")
     job_data: dict[str, dict[str, Any]] = {}
     operation_rows: dict[str, dict[int, dict[str, Any]]] = {}
+    machines: dict[str, str] = {}
     for row_number, row in enumerate(reader, start=2):
         try:
-            job_id = row["job_id"].strip()
-            operation_id = row["operation_id"].strip()
-            sequence = int(row["operation_sequence"])
-            machine_id = row["machine_id"].strip()
-            duration = int(float(row["duration"]))
-
-            if job_id not in job_data:
-                job_data[job_id] = {
-                    "name": row.get("job_name", "") or "",
-                    "release": _optional_int(
-                        row.get("release_time"), field="release_time"
-                    )
-                    or 0,
-                    "original_release": _optional_int(
-                        row.get("original_release_time"), field="original_release_time"
-                    ),
-                    "due": _optional_int(row.get("due_date"), field="due_date"),
-                    "priority": _optional_int(
-                        row.get("priority"), field="priority"
-                    )
-                    or 1,
-                }
-            else:
-                current = job_data[job_id]
-                due = _optional_int(row.get("due_date"), field="due_date")
-                if due != current["due"]:
-                    raise DataFormatError(
-                        f"第 {row_number} 行同一工件的 due_date 不一致。"
-                    )
-            operations = operation_rows.setdefault(job_id, {})
-            operation = operations.setdefault(
-                sequence,
-                {
-                    "id": operation_id,
-                    "name": row.get("operation_name", "") or "",
-                    "machines": {},
-                    "setup_family": row.get("setup_family")
-                    or DEFAULT_SETUP_FAMILY,
-                },
-            )
-            if operation["id"] != operation_id:
-                raise DataFormatError(
-                    f"第 {row_number} 行工序序号 {sequence} 对应了两个不同工序。"
-                )
-            if machine_id in operation["machines"]:
-                raise DataFormatError(
-                    f"第 {row_number} 行重复给出设备 {machine_id} 的加工时间。"
-                )
-            operation["machines"][machine_id] = duration
-        except DataFormatError:
-            raise
-        except Exception as exc:
+            if None in row:
+                raise DataFormatError("数据列数超过表头。")
+            for field in ("job_id", "operation_id", "machine_id"):
+                row[field] = _identifier(row[field], field).strip()
+            job_id = row["job_id"]
+            fields = _job_fields(row)
+            current = job_data.setdefault(job_id, fields)
+            for key, value in fields.items():
+                if current[key] != value:
+                    raise DataFormatError(f"同一工件 {job_id} 的 {key} 不一致。")
+            machine_id = row["machine_id"]
+            machine_name = row.get("machine_name") or ""
+            if machines.setdefault(machine_id, machine_name) != machine_name:
+                raise DataFormatError(f"同一设备 {machine_id} 的名称不一致。")
+            _add_operation(operation_rows.setdefault(job_id, {}), row, "operation_sequence")
+        except DataFormatError as exc:
             raise DataFormatError(f"CSV 第 {row_number} 行无效：{exc}") from exc
     if not job_data:
         raise DataFormatError("CSV 中没有作业数据。")
 
-    machines: dict[str, str] = {}
-    # Re-scan for machine names only; this avoids losing names from the first
-    # occurrence while keeping the parser straightforward.
-    for row in csv.DictReader(io.StringIO(text)):
-        machine_id = (row.get("machine_id") or "").strip()
-        if machine_id:
-            machines.setdefault(machine_id, row.get("machine_name", "") or "")
-    jobs = [
-        Job(
-            id=job_id,
-            name=job_data[job_id]["name"],
-            release_time=job_data[job_id]["release"],
-            original_release_time=job_data[job_id]["original_release"],
-            due_date=job_data[job_id]["due"],
-            priority=job_data[job_id]["priority"],
-            operations=tuple(
-                Operation(
-                    id=operation_rows[job_id][sequence]["id"],
-                    job_id=job_id,
-                    sequence=sequence,
-                    name=operation_rows[job_id][sequence]["name"],
-                    processing_times=operation_rows[job_id][sequence]["machines"],
-                    setup_family=operation_rows[job_id][sequence]["setup_family"],
-                )
-                for sequence in sorted(operation_rows[job_id])
-            ),
+    try:
+        jobs = tuple(
+            _build_job(job_id, fields, operation_rows[job_id])
+            for job_id, fields in job_data.items()
         )
-        for job_id in job_data
-    ]
-    return Instance(
-        name=name,
-        jobs=tuple(jobs),
-        machines=tuple(Machine(mid, n) for mid, n in machines.items()),
-        metadata={
-            "source": "csv",
-            "note": "CSV 不包含机器停机与换型时间矩阵；请使用 JSON/Excel 保存完整实例。",
-        },
-        description="由 SmartSched 扁平 CSV 导入。",
-    )
+        return Instance(
+            name=name,
+            jobs=jobs,
+            machines=tuple(Machine(mid, n) for mid, n in machines.items()),
+            metadata={
+                "source": "csv",
+                "note": "CSV 不包含机器停机与换型时间矩阵；请使用 JSON/Excel 保存完整实例。",
+            },
+            description="由 SmartSched 扁平 CSV 导入。",
+        )
+    except InstanceError as exc:
+        raise DataFormatError(f"CSV 实例无效：{exc}") from exc
 
 
 def load_csv(path: str | Path) -> Instance:
@@ -449,6 +463,8 @@ def load_excel(path: str | Path) -> Instance:
             if not values:
                 return []
             headers = [str(value) if value is not None else "" for value in values[0]]
+            if len(set(headers) - {""}) != sum(bool(header) for header in headers):
+                raise DataFormatError(f"Excel 表 {sheet_name} 存在重复列名。")
             return [
                 dict(zip(headers, row))
                 for row in values[1:]
@@ -456,66 +472,34 @@ def load_excel(path: str | Path) -> Instance:
             ]
 
         meta_rows = {row["key"]: row["value"] for row in rows("instance")}
-        jobs = []
-        operations_by_job: dict[str, list[dict[str, Any]]] = {}
+        job_rows = rows("jobs")
+        operations_by_job: dict[str, dict[int, dict[str, Any]]] = {
+            _identifier(row["job_id"], "job_id"): {} for row in job_rows
+        }
         for row in rows("operations"):
-            operations_by_job.setdefault(str(row["job_id"]), []).append(row)
-        for job_row in rows("jobs"):
-            job_id = str(job_row["job_id"])
-            operation_map: dict[int, dict[str, Any]] = {}
-            for row in operations_by_job.get(job_id, []):
-                sequence = int(row["sequence"])
-                operation = operation_map.setdefault(
-                    sequence,
-                    {
-                        "id": str(row["operation_id"]),
-                        "name": str(row["operation_name"] or ""),
-                        "machines": {},
-                        "setup_family": str(
-                            row.get("setup_family") or DEFAULT_SETUP_FAMILY
-                        ),
-                    },
-                )
-                operation["machines"][str(row["machine_id"])] = int(row["duration"])
-            jobs.append(
-                Job(
-                    id=job_id,
-                    name=str(job_row.get("job_name") or ""),
-                    release_time=int(job_row.get("release_time") or 0),
-                    original_release_time=job_row.get("original_release_time"),
-                    due_date=(
-                        None
-                        if job_row.get("due_date") is None
-                        else int(job_row["due_date"])
-                    ),
-                    priority=int(job_row.get("priority") or 1),
-                    operations=tuple(
-                        Operation(
-                            id=operation_map[sequence]["id"],
-                            job_id=job_id,
-                            sequence=sequence,
-                            name=operation_map[sequence]["name"],
-                            processing_times=operation_map[sequence]["machines"],
-                            setup_family=operation_map[sequence]["setup_family"],
-                        )
-                        for sequence in sorted(operation_map)
-                    ),
-                )
-            )
+            job_id = _identifier(row["job_id"], "job_id")
+            if job_id not in operations_by_job:
+                raise DataFormatError(f"Excel 表 operations 引用了不存在的工件 {job_id}。")
+            _add_operation(operations_by_job[job_id], row, "sequence")
+        jobs = [
+            _build_job(str(row["job_id"]), _job_fields(row), operations_by_job[str(row["job_id"])])
+            for row in job_rows
+        ]
         unavailable_by_machine: dict[str, list[UnavailableInterval]] = {}
         for row in rows("unavailable"):
-            unavailable_by_machine.setdefault(str(row["machine_id"]), []).append(
+            machine_id = _identifier(row["machine_id"], "machine_id")
+            unavailable_by_machine.setdefault(machine_id, []).append(
                 UnavailableInterval(
-                    start=int(row["start"]),
-                    end=int(row["end"]),
+                    start=_integer(row["start"], "start"),
+                    end=_integer(row["end"], "end"),
                     reason=str(row.get("reason") or ""),
                 )
             )
         machines = [
             Machine(
-                id=str(row["machine_id"]),
+                id=_identifier(row["machine_id"], "machine_id"),
                 name=str(row.get("machine_name") or ""),
-                available_from=int(row.get("available_from") or 0),
+                available_from=_optional_int(row.get("available_from"), "available_from", 0),
                 initial_family=str(
                     row.get("initial_family") or INITIAL_SETUP_FAMILY
                 ),
@@ -525,10 +509,12 @@ def load_excel(path: str | Path) -> Instance:
             )
             for row in rows("machines")
         ]
-        setup_times = {
-            (str(row["from_family"]), str(row["to_family"])): int(row["duration"])
-            for row in rows("setup_times")
-        }
+        unknown = set(unavailable_by_machine) - {machine.id for machine in machines}
+        if unknown:
+            raise DataFormatError(f"Excel 表 unavailable 引用了不存在的设备：{sorted(unknown)}。")
+        setup_times: dict[tuple[str, str], int] = {}
+        for row in rows("setup_times"):
+            _add_setup(setup_times, row["from_family"], row["to_family"], row["duration"])
         metadata: dict[str, Any] = {}
         if meta_rows.get("metadata"):
             metadata = json.loads(str(meta_rows["metadata"]))

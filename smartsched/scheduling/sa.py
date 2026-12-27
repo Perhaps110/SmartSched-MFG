@@ -79,7 +79,13 @@ class SimulatedAnnealingScheduler(BaseScheduler):
 
         # Calibrate T0 so a typical uphill move has roughly 50% acceptance.
         initial_temperature = parameters.get("initial_temperature")
-        if initial_temperature is None:
+        # 重放时还原标定过程，包括它消耗的随机数和评价预算。
+        auto_calibrate = parameters.get("auto_calibrate", initial_temperature is None)
+        if not isinstance(auto_calibrate, bool):
+            raise ValueError("auto_calibrate 必须为布尔值。")
+        if not auto_calibrate and initial_temperature is None:
+            raise ValueError("关闭自动标定时必须指定 initial_temperature。")
+        if auto_calibrate:
             deltas: list[float] = []
             budget.phase = "calibration"
             for _ in range(20):
@@ -198,6 +204,7 @@ class SimulatedAnnealingScheduler(BaseScheduler):
                 "iterations_completed": completed,
                 "cooling_rate": cooling_rate,
                 "initial_temperature": float(initial_temperature),
+                "auto_calibrate": auto_calibrate,
                 "minimum_temperature": minimum_temperature,
                 "machine_probability": machine_probability,
                 "critical_probability": critical_probability,

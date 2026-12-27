@@ -316,7 +316,9 @@ $$
 
 ## 验证与测试
 
-本地 128 项测试通过，Ruff 通过。按项目配置排除 Web 与 CLI 的核心包语句覆盖率为 92%，独立验证器为 99%。详见[验证报告](docs/verification_report.md)和[覆盖率明细](reports/coverage.txt)。
+Windows 11、Python 3.12.7 环境下，176 项测试和 Ruff 检查全部通过。按原配置排除 Web 与 CLI 后，核心包语句覆盖率为 93%，独立验证器为 99%。详见[验证报告](docs/verification_report.md)和[覆盖率明细](reports/optimization/coverage-windows.txt)。
+
+按原配置重跑 570 次固定评价预算实验，排程逐条一致。案例 2 的 NSGA-II 在种群 50、12 代、种子 7 的本机测试中，7 轮耗时中位数由 201 毫秒降至 43 毫秒。其他实例、设备和预算的表现会有差异。可查看[计时脚本](scripts/benchmark_pipeline.py)和[原始记录](reports/optimization/)。
 
 ## 中文学习体系
 

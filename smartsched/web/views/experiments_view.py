@@ -192,7 +192,7 @@ def render() -> None:
                         instance_objects=instance_objects,
                     )
                 st.session_state["experiment_output"] = output
-                failures = int((output.runs["validation_status"] != "passed").sum())
+                failures = len(output.runs) - int(output.summary["valid_runs"].sum())
                 if failures:
                     st.warning(f"{failures} 次运行失败或未验证，详见原始记录。")
                 else:

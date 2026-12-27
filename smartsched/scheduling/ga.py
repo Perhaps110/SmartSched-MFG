@@ -263,6 +263,7 @@ class GeneticAlgorithmScheduler(BaseScheduler):
                 "machine_mutation_rate": machine_mutation_rate,
                 "tournament_size": tournament_size,
                 "elitism": elitism,
+                "stagnant_limit": stagnant_limit,
                 "time_limit": time_limit,
                 "max_evaluations": parameters.get("max_evaluations"),
                 "encoding": "operation sequence + per-operation machine gene",

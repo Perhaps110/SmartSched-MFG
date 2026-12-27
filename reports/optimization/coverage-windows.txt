@@ -1,0 +1,31 @@
+Name                                   Stmts   Miss  Cover   Missing
+--------------------------------------------------------------------
+smartsched\benchmark.py                  183     30    84%   33-34, 40, 100, 102, 120, 128, 137, 175, 183, 188-189, 208, 214, 220, 250, 253, 256, 282, 296, 300, 313-323
+smartsched\cases.py                       45      3    93%   404-405, 411
+smartsched\dataio.py                     247     24    90%   34, 41-42, 52, 140, 158-159, 289, 296, 308, 313, 464, 467, 541-543, 547-555
+smartsched\dynamic.py                    209     15    93%   36, 38, 61, 84, 88-89, 110, 123, 146, 153, 250, 252, 270, 343, 349
+smartsched\editing.py                    201     17    92%   30-31, 52-53, 84, 127, 170, 172, 211, 261, 275, 277, 318, 340, 347, 359, 387
+smartsched\experiments.py                303     44    85%   41, 47-48, 71, 92-95, 149, 155, 160-161, 163, 168, 187, 189, 191, 193, 195, 197, 200-202, 204, 208, 211, 213, 229, 255, 321, 332, 380, 398, 421, 428, 431, 520, 546-547, 576, 587, 594, 625, 627
+smartsched\generator.py                   51      6    88%   37, 39, 41, 43, 45, 47
+smartsched\metrics.py                    199     13    93%   114, 132, 135-140, 182, 221, 237-238, 240
+smartsched\models.py                     270     30    89%   64, 70, 103, 105, 113, 121, 128-129, 165, 167, 186, 201, 216, 220, 249, 251, 253, 260, 278, 318, 411, 413, 446-451, 462-463
+smartsched\results.py                     39      4    90%   54, 57-69
+smartsched\scheduling\base.py             31      2    94%   16, 41
+smartsched\scheduling\brute_force.py      77      6    92%   76, 131-136
+smartsched\scheduling\cpsat.py           218      9    96%   58, 67, 209, 215, 242, 247, 262, 367, 438
+smartsched\scheduling\dispatch.py         29      1    97%   37
+smartsched\scheduling\encoding.py        462     28    94%   74, 150, 156, 158, 225, 246-250, 506-510, 550-552, 569, 571, 630, 632, 651, 686, 699, 748-750
+smartsched\scheduling\ga.py              143      9    94%   72-77, 183, 202, 227
+smartsched\scheduling\hybrid.py          132      8    94%   41, 44, 48, 52, 109, 111, 113, 157
+smartsched\scheduling\moves.py           200     19    90%   14, 69, 124, 131, 135-141, 148, 226, 234, 240, 247, 250, 281, 292, 298
+smartsched\scheduling\nsga2.py           208      9    96%   121, 167, 176, 178, 184, 186, 220, 224, 267
+smartsched\scheduling\registry.py         46      2    96%   76, 82
+smartsched\scheduling\sa.py              109      1    99%   93
+smartsched\scheduling\ts.py              130      7    95%   82-83, 103, 113, 166, 184, 187
+smartsched\statistics.py                  56      4    93%   18, 24, 26, 54
+smartsched\validator.py                  242      2    99%   185, 300
+smartsched\visualization.py              171      7    96%   95, 464, 513, 592-595
+--------------------------------------------------------------------
+TOTAL                                   4030    300    93%
+
+4 files skipped due to complete coverage.

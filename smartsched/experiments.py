@@ -14,6 +14,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
+from itertools import product
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -384,7 +385,7 @@ def run_experiment(
     metadata["total_wall_seconds"] = time.perf_counter() - started_all
     metadata["completed_runs"] = len(records)
     metadata["error_runs"] = int((runs["status"] == "error").sum())
-    metadata["verified_runs"] = sum(row["validation_status"] == "passed" for row in records)
+    metadata["verified_runs"] = int(summary["valid_runs"].sum())
     return ExperimentOutput(runs, summary, metadata, saved_config, details)
 
 
@@ -396,33 +397,14 @@ def _add_reference_columns(
     if runs.empty:
         return runs
     runs = runs.copy()
-    references: dict[tuple[str, str], tuple[float, str]] = {}
-    for dataset_name, instance in instances.items():
-        known = _known_reference(instance, objective)
-        if known is not None:
-            references[(dataset_name, "known")] = known
-        valid = runs[_validated(runs) & (runs["dataset"] == dataset_name)]
-        if valid.empty:
-            references[(dataset_name, "best_found")] = (np.nan, "best_found_in_experiment")
-        else:
-            best_found = float(valid["objective_value"].min())
-            references[(dataset_name, "best_found")] = (
-                best_found,
-                "best_found_in_experiment",
-            )
-    reference_values: list[float] = []
-    reference_types: list[str] = []
-    for _, row in runs.iterrows():
-        dataset_name = row["dataset"]
-        known = references.get((dataset_name, "known"))
-        if known is not None:
-            value, kind = known
-        else:
-            value, kind = references.get((dataset_name, "best_found"), (np.nan, "best_found_in_experiment"))
-        reference_values.append(float(value) if pd.notna(value) else np.nan)
-        reference_types.append(kind)
-    runs["reference_value"] = reference_values
-    runs["reference_type"] = reference_types
+    best = runs.loc[_validated(runs)].groupby("dataset")["objective_value"].min()
+    references = {
+        name: _known_reference(instance, objective)
+        or (best.get(name, np.nan), "best_found_in_experiment")
+        for name, instance in instances.items()
+    }
+    runs["reference_value"] = runs["dataset"].map({k: float(v[0]) for k, v in references.items()})
+    runs["reference_type"] = runs["dataset"].map({k: v[1] for k, v in references.items()})
     runs["relative_deviation_percent"] = (
         (runs["objective_value"] - runs["reference_value"])
         / runs["reference_value"].replace(0, np.nan)
@@ -603,19 +585,55 @@ def verify_archive(directory: str | Path) -> int:
     for name, instance in datasets.items():
         if _digest(instance.to_dict()) != config["input_sha256"][name]:
             raise DataFormatError(f"{name} 的数据与实验输入不一致。")
-    runs = pd.read_csv(folder / "runs.csv", dtype={"dataset": str}, keep_default_na=False, na_values=[""])
-    expected_count = len(datasets) * len(config["algorithms"]) * len(config["seeds"])
-    if len(runs) != expected_count:
+    runs = pd.read_csv(
+        folder / "runs.csv", dtype={"dataset": str}, converters={"time_limit_seconds": float},
+        keep_default_na=False, na_values=[""],
+    )
+    expected_runs = set(product(config["datasets"], config["algorithms"], config["seeds"]))
+    if len(runs) != len(expected_runs):
         raise DataFormatError("运行数量和配置不一致。")
     objective = Objective(config["objective"])
+    budget = config["max_evaluations"]
+    metric_fields = (
+        "makespan", "total_completion_time", "total_tardiness", "weighted_tardiness",
+        "average_flow_time", "average_utilization", "due_job_count",
+    )
     count = 0
     with gzip.open(folder / "records.jsonl.gz", "rt", encoding="utf-8") as stream:
         for row, line in zip(runs.to_dict("records"), stream, strict=True):
             detail = json.loads(line)
-            if any(row[k] != detail[k] for k in ("run_index", "dataset", "algorithm", "seed", "status")):
+            identity = ("run_index", "dataset", "algorithm", "seed", "status", "validation_status")
+            if any(row[k] != detail[k] for k in identity):
                 raise DataFormatError("排程与 CSV 原始记录不匹配。")
-            if row["status"] == "error" or detail["validation_status"] != "passed":
+            key = row["dataset"], row["algorithm"], row["seed"]
+            if key not in expected_runs:
+                raise DataFormatError(f"运行组合重复或不在配置中：{key!r}。")
+            expected_runs.remove(key)
+            limit = row["max_evaluations"]
+            if (
+                row["objective"] != objective.value
+                or row["time_limit_seconds"] != config["time_limit"]
+                or row["budget"] != ("time" if budget is None else "evaluations")
+                or (None if pd.isna(limit) else limit) != budget
+            ):
+                raise DataFormatError(f"运行 {key!r} 的目标或预算与配置不一致。")
+            if row["status"] == "error":
                 continue
+            if row["status"] not in {"feasible", "optimal"} or (
+                row["validation_status"] != ("passed" if config["validate"] else "not_run")
+            ):
+                raise DataFormatError(f"运行 {key!r} 的状态与配置不一致。")
+            if budget is not None and row["evaluations"] != budget:
+                raise DataFormatError(f"运行 {key!r} 未按评价预算完成。")
+            if not config["validate"]:
+                continue
+            for metric in metric_fields:
+                value = detail["metrics"].get(metric)
+                if type(value) not in (int, float) or not (
+                    row[metric] == value if isinstance(value, int)
+                    else math.isclose(row[metric], value, rel_tol=1e-10, abs_tol=1e-10)
+                ):
+                    raise DataFormatError(f"运行 {key!r} 的 {metric} 与排程记录不匹配。")
             schedule = Schedule(tuple(ScheduleEntry(**entry) for entry in detail["schedule"]))
             report = validate_result(
                 datasets[row["dataset"]],

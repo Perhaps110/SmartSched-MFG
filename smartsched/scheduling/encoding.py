@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 import random
 import time
+from bisect import bisect_left
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
@@ -180,7 +181,10 @@ def decode(
             inserted_pos = len(intervals)
             chosen_start = 0
             chosen_end = 0
-            for idx in range(len(intervals) + 1):
+            # 工件最早完工时刻晚于下一道工序开工时，前面的空档必定放不下。
+            # 用单元素元组做下界，保留恰好能接上的空档。
+            first_gap = bisect_left(intervals, (ready_j + duration,))
+            for idx in range(first_gap, len(intervals) + 1):
                 if idx == 0:
                     prev_end = avail_from
                     prev_family = init_family
@@ -414,7 +418,9 @@ class FastEvaluator:
                 ins_pos = n_int
                 c_start = 0
                 c_end = 0
-                for idx in range(n_int + 1):
+                # 与 decode 使用同一完工下界，后续仍逐个检查换型和停机。
+                first_gap = bisect_left(intervals, (ready_j + dur,))
+                for idx in range(first_gap, n_int + 1):
                     if idx == 0:
                         prev_end = m_avail
                         prev_fam = m_init_fam

@@ -1,5 +1,11 @@
 # Progress
 
+## 本地候选版 · 基于 36e755d
+
+- 加强整数输入、续做片段和实验归档校验，补齐 GA、SA、Hybrid 参数，优化解码、指标计算和 NSGA-II 分层。
+- Windows 11、Python 3.12.7 环境下 176 项测试通过，核心覆盖率 93%。复核原有 678 条实验结果，按固定评价预算复跑的 570 份排程逐条一致。记录及命令见[验证报告](../verification_report.md)。
+- 原有实验档案、教学截图、模型和许可保留。其他操作系统、Python 版本和真实浏览器尚未按本次改动重测。
+
 ## 0.2.0 · SmartSched MFG
 
 - 基于 Perhaps110/SmartSched-MFG 的 d0cff9b 增量开发。实验核心 c7e068a，复核数据与工作台 dd275c8。

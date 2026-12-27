@@ -241,7 +241,9 @@ CP-SAT proved makespans of 10, 46, 55 and 40 in the time-capped study. A heurist
 
 ## Verification and tests
 
-128 local tests passed. Ruff passed. Core statement coverage was 92% under the existing Web and CLI exclusions. The independent validator reached 99%. See [verification](docs/verification_report.md) and [coverage](reports/coverage.txt).
+On Windows with Python 3.12.7, all 176 tests and Ruff passed. Core statement coverage reached 93% with the existing Web and CLI exclusions. The independent validator reached 99%. See the [verification report](docs/verification_report.md) and [coverage breakdown](reports/optimization/coverage-windows.txt).
+
+The optimized version reproduced all 570 fixed-evaluation schedules. On the case 2 NSGA-II workload (50 individuals, 12 generations, seed 7), median runtime fell from 201 ms to 43 ms across seven local trials. Timings depend on hardware and workload. See the [benchmark script](scripts/benchmark_pipeline.py) and [raw measurements](reports/optimization/).
 
 ## Learning resources
 

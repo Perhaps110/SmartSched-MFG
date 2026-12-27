@@ -258,6 +258,8 @@ class HybridGATScheduler(BaseScheduler):
                 "memetic_ts_steps": memetic_ts_steps,
                 "time_limit": time_limit,
                 "max_evaluations": parameters.get("max_evaluations"),
+                "ts_iterations": ts_iterations,
+                "ts_tenure": ts_tenure,
                 "ts_parameters": dict(ts_parameters),
             },
             solver_metadata={
